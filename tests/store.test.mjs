@@ -6,10 +6,10 @@ import {
   bcCurrentMonth, bcCycle, bcDuration, bcEligible, bcHasPaidAny, bcHasReceived,
   bcHisaab, bcIsPaid, bcLastDraw, bcMonths, bcMonthWinner, bcNextDrawMonth,
   bcPaidCount, bcPot, bcWinMonth, bcWinners, buildCommittee, buildEntry,
-  buildExport, cashbookTotals, customerEntries, customerMonthTotals,
+  buildExport, buildReceiptData, cashbookTotals, customerEntries, customerMonthTotals,
   customerTotals, dashboardTotals, deleteBcMember, emptyState, fmtDate, fmtMoney,
   fmtPKR, hashPin, lastMonthKey, loadState, monthKey, monthLabel, pinMatches,
-  saveState, thisMonthKey, updateBcMember, validateCommittee, validateEntry,
+  receiptWhatsAppText, saveState, thisMonthKey, updateBcMember, validateCommittee, validateEntry,
   validateImport,
 } from '../src/store.js';
 
@@ -334,6 +334,54 @@ check('BC win month + current month + balance sheet', () => {
   assert.deepEqual(bcBalanceSheet(bc), { collected: 15000, distributed: 15000, balance: 0 });
   bc.payments.push({ month: '2027-01', memberId: 'm1', paidAt: 4 });
   assert.deepEqual(bcBalanceSheet(bc), { collected: 20000, distributed: 15000, balance: 5000 });
+});
+
+// ---------- v2.0.1: printable receipt ----------
+check('receipt data: payment uses selected currency, never hardcoded Rs', () => {
+  const s = emptyState();
+  s.settings.currency = 'INR';
+  const bc = mkBc();
+  // Ali paid Dec 2026 already: 1 of 3 months paid -> 2 months remain.
+  bc.payments.push({ month: '2026-12', memberId: 'm1', paidAt: 1 });
+  const r = buildReceiptData(s, bc, bc.members[0], '2026-12', 'payment');
+  assert.equal(r.kind, 'payment');
+  assert.equal(r.memberName, 'Ali');
+  assert.equal(r.committeeName, 'December Committee');
+  assert.equal(r.month, '2026-12');
+  assert.equal(r.amount, 5000);
+  assert.equal(r.amountText, '₹ 5,000');
+  assert.equal(r.status, 'paid');
+  assert.equal(r.remainingMonths, 2);
+  assert.equal(r.remainingBalance, 10000);
+  assert.equal(r.remainingBalanceText, '₹ 10,000');
+});
+
+check('receipt data: winner uses pot + BDT symbol + remaining draws balance', () => {
+  const s = emptyState();
+  s.settings.currency = 'BDT';
+  const bc = mkBc();
+  bc.draws.push({ month: '2026-12', winnerId: 'm1', cycle: 0, drawnAt: 1 });
+  const r = buildReceiptData(s, bc, bc.members[0], '2026-12', 'winner');
+  assert.equal(r.kind, 'winner');
+  assert.equal(r.amount, 15000);
+  assert.equal(r.amountText, '৳ 15,000');
+  assert.equal(r.status, 'received');
+  // 1 draw done of 3 -> 2 draws remain -> remaining balance 2 x 15000.
+  assert.equal(r.remainingMonths, 2);
+  assert.equal(r.remainingBalance, 30000);
+  assert.equal(r.remainingBalanceText, '৳ 30,000');
+});
+
+check('receipt WhatsApp text: Ahmed exact format with selected currency', () => {
+  const s = emptyState();
+  s.settings.currency = 'INR';
+  const bc = mkBc();
+  const r = buildReceiptData(s, bc, bc.members[0], '2026-12', 'payment');
+  const text = receiptWhatsAppText(r);
+  assert.equal(text, '*Hisab Khata Receipt*\nMember: Ali\nCommittee: December Committee\nAmount: ₹ 5,000\nStatus: Paid Successfully');
+  const rw = buildReceiptData(s, bc, bc.members[0], '2026-12', 'winner');
+  assert.ok(receiptWhatsAppText(rw).includes('Status: BC Received'));
+  assert.ok(receiptWhatsAppText(rw).includes('Amount: ₹ 15,000'));
 });
 
 console.log('\nAll ' + pass + ' store tests passed.');

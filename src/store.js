@@ -522,6 +522,43 @@ export function bcHisaab(bc) {
   };
 }
 
+// ---- Printable receipt data (pure; currency comes from settings) ----
+// Ahmed's receipt card: member, committee, month, amount (selected
+// currency via fmtMoney — NEVER hardcoded "Rs"), status, date, remaining
+// balance. All values real, from the store — nothing invented.
+// kind: 'payment' (monthly installment) | 'winner' (BC received).
+export function buildReceiptData(state, bc, member, month, kind) {
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const isWinner = kind === 'winner';
+  const amount = isWinner ? bcPot(bc) : num(bc.monthlyAmount);
+  const paidMonths = (bc.payments || []).filter(function (p) { return p.memberId === member.id; }).length;
+  const remainingMonths = Math.max(0, bcDuration(bc) - paidMonths);
+  const hisaab = bcHisaab(bc);
+  const remainingBalance = isWinner ? hisaab.remainingBalance : remainingMonths * num(bc.monthlyAmount);
+  return {
+    kind: isWinner ? 'winner' : 'payment',
+    memberName: member.name,
+    committeeName: bc.name,
+    month: month,
+    amount: amount,
+    amountText: fmtMoney(amount, cur),
+    currency: cur,
+    date: todayISO(),
+    status: isWinner ? 'received' : 'paid',
+    remainingBalance: remainingBalance,
+    remainingBalanceText: fmtMoney(remainingBalance, cur),
+    remainingMonths: isWinner ? hisaab.remainingDraws : remainingMonths,
+  };
+}
+
+// Ahmed's exact WhatsApp receipt format (wa.me/?text=).
+export function receiptWhatsAppText(r) {
+  return '*Hisab Khata Receipt*\nMember: ' + r.memberName
+    + '\nCommittee: ' + r.committeeName
+    + '\nAmount: ' + r.amountText
+    + '\nStatus: ' + (r.kind === 'winner' ? 'BC Received' : 'Paid Successfully');
+}
+
 export function validateCommittee(draft) {
   if (!draft.name || !String(draft.name).trim()) return 'errNameRequired';
   if (!(num(draft.monthlyAmount) > 0)) return 'errAmountRequired';

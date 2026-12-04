@@ -5,11 +5,11 @@ import {
   bcDuration, bcEligible, bcHasPaidAny, bcHasReceived, bcHisaab, bcIsPaid,
   bcLastDraw, bcMonths, bcMonthWinner, bcNextDrawMonth, bcPaidCount, bcPot,
   bcWinMonth, bcWinners, buildCommittee, buildEntry, buildExport,
-  cashbookTotals, currencySymbol, customerEntries, customerMonthTotals,
-  customerTotals, dashboardTotals, deleteBcMember, emptyState, fmtDate,
-  fmtMoney, hashPin, loadState, monthKey, monthLabel, newId, num, pinMatches,
-  saveState, thisMonthKey, todayISO, updateBcMember, validateCommittee,
-  validateEntry, validateImport,
+  buildReceiptData, cashbookTotals, currencySymbol, customerEntries,
+  customerMonthTotals, customerTotals, dashboardTotals, deleteBcMember,
+  emptyState, fmtDate, fmtMoney, hashPin, loadState, monthKey, monthLabel,
+  newId, num, pinMatches, receiptWhatsAppText, saveState, thisMonthKey,
+  todayISO, updateBcMember, validateCommittee, validateEntry, validateImport,
 } from './store.js';
 import { categoryName, t } from './i18n.js';
 
@@ -1394,6 +1394,7 @@ function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [memberErr, setMemberErr] = useState('');
+  const [receiptFor, setReceiptFor] = useState(null);
   if (!bc) {
     return (
       <div>
@@ -1472,6 +1473,11 @@ function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
                     {tr('shareReceipt')}
                   </button>
                 ) : null}
+                {paid ? (
+                  <button className="btn ghost small" onClick={function () { setReceiptFor(m); }}>
+                    🧾 {tr('viewReceipt')}
+                  </button>
+                ) : null}
                 <button className="btn ghost small" onClick={function () {
                   setEditId(m.id); setEditName(m.name); setEditPhone(m.phone || ''); setMemberErr('');
                 }}>{tr('edit')}</button>
@@ -1488,6 +1494,9 @@ function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
           );
         })
       )}
+      {receiptFor && (
+        <ReceiptModal lang={lang} state={state} bc={bc} member={receiptFor} month={curMonth} kind="payment" onClose={function () { setReceiptFor(null); }} />
+      )}
     </div>
   );
 }
@@ -1497,7 +1506,13 @@ function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
   const fmt = function (n) { return fmtMoney(n, cur); };
+  const [showReceipt, setShowReceipt] = useState(false);
   useEffect(function () { fireConfetti(); playFanfare(); }, []);
+  if (showReceipt) {
+    return (
+      <ReceiptModal lang={lang} state={state} bc={bc} member={winner} month={month} kind="winner" onClose={function () { setShowReceipt(false); }} />
+    );
+  }
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-card" onClick={function (e) { e.stopPropagation(); }}>
@@ -1510,7 +1525,52 @@ function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
         <button className="btn primary full" onClick={function () { openWa(winnerReceiptText(lang, state, bc, winner, month)); }}>
           {tr('shareWinner')}
         </button>
+        <button className="btn ghost full" onClick={function () { setShowReceipt(true); }}>
+          🧾 {tr('viewReceipt')}
+        </button>
         <button className="btn ghost full" onClick={onClose}>{tr('close')}</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- PRINTABLE RECEIPT MODAL ----------
+// Ahmed's exact receipt design (Part 1 HTML): emerald #0D5C46 card on a
+// #F4F7F6 modal, 300px, 16px radius, green amount on white, Print +
+// WhatsApp Share + Close buttons. In-app modal (React state) — the Android
+// WebView wrapper has no popup windows, so window.open is never used here.
+// Print calls window.print() (works on the live website in a browser;
+// harmless no-op in the wrapper). WhatsApp uses window.location.href to
+// wa.me (the wrapper intercepts it and opens WhatsApp) with Ahmed's exact
+// message format from Part 2.
+function ReceiptModal({ lang, state, bc, member, month, kind, onClose }) {
+  const tr = function (k) { return t(lang, k); };
+  const receipt = buildReceiptData(state, bc, member, month, kind);
+  const isWinner = receipt.kind === 'winner';
+  function shareWhatsApp() {
+    const text = encodeURIComponent(receiptWhatsAppText(receipt));
+    window.location.href = 'https://wa.me/?text=' + text;
+  }
+  return (
+    <div className="receipt-overlay" onClick={onClose} style={{ display: 'flex', position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.5)', zIndex: 1000, justifyContent: 'center', alignItems: 'center', padding: 20, boxSizing: 'border-box' }}>
+      <div style={{ background: '#F4F7F6', padding: 20, borderRadius: 16, width: 300, maxWidth: '100%', textAlign: 'center', boxShadow: '0 4px 15px rgba(0,0,0,0.2)', boxSizing: 'border-box' }} onClick={function (e) { e.stopPropagation(); }}>
+        <div className="receipt-print-card" style={{ background: '#0D5C46', color: 'white', padding: 20, borderRadius: 12, marginBottom: 15 }}>
+          <h3 style={{ margin: '0 0 10px 0' }}>Hisab Khata</h3>
+          <p style={{ margin: 0, fontSize: 14, opacity: 0.9 }}>{isWinner ? tr('bcReceived') : tr('receiptPayment')}</p>
+          <hr style={{ border: '0.5px solid rgba(255,255,255,0.3)', margin: '15px 0' }} />
+          <p style={{ margin: '5px 0' }}><strong>{tr('memberName')}: {receipt.memberName}</strong></p>
+          <p style={{ margin: '5px 0', fontSize: 12 }}>{tr('committeeName')}: {receipt.committeeName}</p>
+          <p style={{ margin: '5px 0', fontSize: 12 }}>{tr('receiptMonth')}: {monthLabel(receipt.month, lang)}</p>
+          <p style={{ margin: '5px 0', fontSize: 12 }}>{tr('date')}: {fmtDate(receipt.date)}</p>
+          <div style={{ fontSize: 28, fontWeight: 'bold', color: '#10B981', margin: '15px 0', background: 'white', padding: 10, borderRadius: 8 }}>{receipt.amountText}</div>
+          <p style={{ margin: 0, fontSize: 12, textTransform: 'uppercase', letterSpacing: 1 }}>{tr('receiptStatus')}: {isWinner ? tr('bcReceived') : tr('paidSuccessfully')}</p>
+          <p style={{ margin: '8px 0 0 0', fontSize: 12 }}>{tr('remainingBalance')}: {receipt.remainingBalanceText}</p>
+        </div>
+        <div className="receipt-actions">
+          <button type="button" onClick={function () { window.print(); }} style={{ width: '100%', padding: 10, background: '#10B981', color: 'white', border: 'none', borderRadius: 8, fontWeight: 'bold', marginBottom: 10, cursor: 'pointer' }}>{tr('printSavePdf')}</button>
+          <button type="button" onClick={shareWhatsApp} style={{ width: '100%', padding: 10, background: '#25D366', color: 'white', border: 'none', borderRadius: 8, fontWeight: 'bold', marginBottom: 10, cursor: 'pointer' }}>{tr('whatsappShare')}</button>
+          <button type="button" onClick={onClose} style={{ width: '100%', padding: 8, background: 'none', color: '#666', border: 'none', cursor: 'pointer' }}>{tr('close')}</button>
+        </div>
       </div>
     </div>
   );
