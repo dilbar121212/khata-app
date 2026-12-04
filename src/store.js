@@ -1,0 +1,443 @@
+// Silkyline Khata — pure data layer (no React, no network).
+// All data lives ONLY in the device's localStorage. No server, no account,
+// no tracking, no analytics. This file is unit-tested in Node (see tests).
+
+export const STORAGE_KEY = 'silkyline-khata-v1';
+export const APP_NAME = 'Silkyline Khata';
+export const CONTACT_EMAIL = 'silkylineai@gmail.com';
+
+// ---- Categories (item-waala udhaar) ----
+// electronics: preset device list + "Other" (user types own name)
+// kirana: preset grocery list + "Other"
+// general: user types any product name (free text, no preset list)
+export const CATEGORIES = {
+  electronics: ['Mobile', 'Laptop', 'TV', 'Fridge', 'Fan', 'Washing Machine'],
+  kirana: ['Chawal', 'Cheeni', 'Aata', 'Ghee', 'Daal', 'Chai Patti'],
+  general: [],
+};
+export const CATEGORY_ORDER = ['electronics', 'kirana', 'general'];
+export const OTHER_ITEM = 'Other';
+
+// ---- Helpers ----
+export function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+export function todayISO(now) {
+  const d = now || new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+// '2026-12-04' -> '2026-12'
+export function monthKey(isoDate) {
+  return String(isoDate || '').slice(0, 7);
+}
+
+export function monthKeyOf(d) {
+  const y = d.getFullYear();
+  return y + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+
+export function thisMonthKey(now) {
+  return monthKeyOf(now || new Date());
+}
+
+export function lastMonthKey(now) {
+  const d = now || new Date();
+  const prev = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  return monthKeyOf(prev);
+}
+
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_UR = ['جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون', 'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر'];
+
+// '2026-12' -> 'Dec 2026' / 'دسمبر 2026'
+export function monthLabel(key, lang) {
+  if (!key || key.length < 7) return key || '';
+  const y = key.slice(0, 4);
+  const m = parseInt(key.slice(5, 7), 10);
+  if (!m || m < 1 || m > 12) return key;
+  if (lang === 'ur') return MONTHS_UR[m - 1] + ' ' + y;
+  return MONTHS_EN[m - 1] + ' ' + y;
+}
+
+// '2026-12-04' -> '04 Dec 2026' (same in both languages; Latin digits are
+// what Pakistani shopkeepers read on bills)
+export function fmtDate(iso) {
+  if (!iso || iso.length < 10) return iso || '';
+  const y = iso.slice(0, 4);
+  const m = parseInt(iso.slice(5, 7), 10);
+  const d = iso.slice(8, 10);
+  if (!m || m < 1 || m > 12) return iso;
+  return d + ' ' + MONTHS_EN[m - 1] + ' ' + y;
+}
+
+export function fmtPKR(n) {
+  const v = Math.round(Number(n) || 0);
+  return 'Rs ' + v.toLocaleString('en-US');
+}
+
+export function num(v) {
+  const n = Number(v);
+  return isFinite(n) ? n : 0;
+}
+
+// ---- State shape ----
+// {
+//   version: 1,
+//   customers: [{ id, name, phone, createdAt }],
+//   entries: [{ id, customerId, date, type: 'udhaar'|'cash',
+//                category: 'electronics'|'kirana'|'general'|null,
+//                item: string, qty: number, rate: number,
+//                amount: number, note: string, createdAt }],
+//   cashbook: [{ id, date, type: 'in'|'out', category, amount, note, createdAt }],
+//   committees: [{ id, name, monthlyAmount, startMonth: 'YYYY-MM', createdAt,
+//                  members: [{ id, name, phone, joinedAt }],
+//                  draws: [{ month: 'YYYY-MM', winnerId, cycle, drawnAt }],
+//                  payments: [{ month: 'YYYY-MM', memberId, paidAt }] }],
+//   settings: { lang: 'ur'|'en', businessName, pinHash, pinEnabled }
+// }
+// Udhaar entry: amount = qty * rate (auto-calculated on save).
+// Cash entry: amount = cash received; category/item empty.
+// Customer balance = sum(udhaar) - sum(cash). Negative balance = he owes them.
+// BC: duration = members.length months; one draw per month; each member wins
+// at most once per cycle (a cycle = one full round of `duration` months).
+// Payments are per month per member. Shape is sync-ready for a future v2
+// (ids + timestamps on every record) but v1 has NO server code at all.
+export function emptyState() {
+  return {
+    version: 1,
+    customers: [],
+    entries: [],
+    cashbook: [],
+    committees: [],
+    settings: { lang: 'ur', businessName: APP_NAME, pinHash: null, pinEnabled: false },
+  };
+}
+
+export function loadState(storage) {
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return emptyState();
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return emptyState();
+    const s = emptyState();
+    if (Array.isArray(parsed.customers)) s.customers = parsed.customers;
+    if (Array.isArray(parsed.entries)) s.entries = parsed.entries;
+    if (Array.isArray(parsed.cashbook)) s.cashbook = parsed.cashbook;
+    if (Array.isArray(parsed.committees)) s.committees = parsed.committees;
+    if (parsed.settings && typeof parsed.settings === 'object') {
+      s.settings = Object.assign({}, s.settings, parsed.settings);
+    }
+    return s;
+  } catch (e) {
+    return emptyState();
+  }
+}
+
+export function saveState(storage, state) {
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// ---- Totals ----
+// Customer totals (all time): total udhaar, total cash received, balance.
+export function customerTotals(entries, customerId) {
+  let udhaar = 0;
+  let cash = 0;
+  for (const e of entries || []) {
+    if (e.customerId !== customerId) continue;
+    if (e.type === 'udhaar') udhaar += num(e.amount);
+    else if (e.type === 'cash') cash += num(e.amount);
+  }
+  return { udhaar: udhaar, cash: cash, balance: udhaar - cash };
+}
+
+// Customer totals for one month ('YYYY-MM'): udhaar + cash given in that
+// month. Balance is always the ALL-TIME remaining balance.
+export function customerMonthTotals(entries, customerId, key) {
+  let udhaar = 0;
+  let cash = 0;
+  for (const e of entries || []) {
+    if (e.customerId !== customerId) continue;
+    if (monthKey(e.date) !== key) continue;
+    if (e.type === 'udhaar') udhaar += num(e.amount);
+    else if (e.type === 'cash') cash += num(e.amount);
+  }
+  return { udhaar: udhaar, cash: cash };
+}
+
+// Dashboard: total udhaar = sum of positive customer balances;
+// total dena = sum of |negative| balances (advance payments he owes);
+// cash balance = cashbook in - out; today's entries.
+export function dashboardTotals(state, today) {
+  const t = today || todayISO();
+  let totalUdhaar = 0;
+  let totalDena = 0;
+  for (const c of state.customers) {
+    const b = customerTotals(state.entries, c.id).balance;
+    if (b > 0) totalUdhaar += b;
+    else if (b < 0) totalDena += -b;
+  }
+  const cb = cashbookTotals(state.cashbook);
+  let todayUdhaar = 0;
+  let todayCash = 0;
+  let todayCount = 0;
+  for (const e of state.entries) {
+    if (e.date !== t) continue;
+    todayCount++;
+    if (e.type === 'udhaar') todayUdhaar += num(e.amount);
+    else if (e.type === 'cash') todayCash += num(e.amount);
+  }
+  return {
+    totalUdhaar: totalUdhaar,
+    totalDena: totalDena,
+    cashBalance: cb.balance,
+    cashIn: cb.inTotal,
+    cashOut: cb.outTotal,
+    todayUdhaar: todayUdhaar,
+    todayCash: todayCash,
+    todayCount: todayCount,
+  };
+}
+
+export function cashbookTotals(list) {
+  let inTotal = 0;
+  let outTotal = 0;
+  for (const e of list || []) {
+    if (e.type === 'in') inTotal += num(e.amount);
+    else if (e.type === 'out') outTotal += num(e.amount);
+  }
+  return { inTotal: inTotal, outTotal: outTotal, balance: inTotal - outTotal };
+}
+
+// Entries for a customer, newest first, with optional month filter:
+// 'all' | 'this' | 'last' (this month / last month).
+export function customerEntries(entries, customerId, filter, now) {
+  const key = filter === 'this' ? thisMonthKey(now) : filter === 'last' ? lastMonthKey(now) : null;
+  const out = [];
+  for (const e of entries || []) {
+    if (e.customerId !== customerId) continue;
+    if (key && monthKey(e.date) !== key) continue;
+    out.push(e);
+  }
+  out.sort(function (a, b) {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+  return out;
+}
+
+// Months present in a customer's entries, newest first ('YYYY-MM').
+export function customerMonths(entries, customerId) {
+  const set = {};
+  for (const e of entries || []) {
+    if (e.customerId !== customerId) continue;
+    set[monthKey(e.date)] = true;
+  }
+  return Object.keys(set).sort().reverse();
+}
+
+// ---- Validation ----
+// Returns an error key ('' = ok) for an udhaar/cash entry draft.
+export function validateEntry(draft) {
+  if (draft.type === 'udhaar') {
+    if (!draft.item || !String(draft.item).trim()) return 'errItemRequired';
+    if (!(num(draft.qty) > 0)) return 'errQtyRequired';
+    if (!(num(draft.rate) > 0)) return 'errRateRequired';
+    if (!draft.category) return 'errCategoryRequired';
+  } else if (draft.type === 'cash') {
+    if (!(num(draft.amount) > 0)) return 'errAmountRequired';
+  } else {
+    return 'errTypeRequired';
+  }
+  if (!draft.date) return 'errDateRequired';
+  return '';
+}
+
+// Build a stored entry from a validated draft. Udhaar amount is always
+// qty * rate (auto-calculated, never typed).
+export function buildEntry(draft, customerId) {
+  const e = {
+    id: newId(),
+    customerId: customerId,
+    date: draft.date || todayISO(),
+    type: draft.type,
+    category: draft.type === 'udhaar' ? draft.category : null,
+    item: draft.type === 'udhaar' ? String(draft.item).trim() : '',
+    qty: draft.type === 'udhaar' ? num(draft.qty) : 0,
+    rate: draft.type === 'udhaar' ? num(draft.rate) : 0,
+    amount: draft.type === 'udhaar'
+      ? Math.round(num(draft.qty) * num(draft.rate))
+      : Math.round(num(draft.amount)),
+    note: String(draft.note || '').trim(),
+    createdAt: Date.now(),
+  };
+  return e;
+}
+
+// ---- PIN lock (local only) ----
+// Simple non-crypto hash so the PIN is never stored in plain text.
+// This is a local app lock, not bank-grade security.
+export function hashPin(pin) {
+  const s = String(pin || '');
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16);
+}
+
+export function pinMatches(pin, hash) {
+  if (!hash) return false;
+  return hashPin(pin) === hash;
+}
+
+// ---- BC (Committee) ----
+// 'YYYY-MM' + n months -> 'YYYY-MM'
+export function addMonths(key, n) {
+  const y = parseInt(key.slice(0, 4), 10);
+  const m = parseInt(key.slice(5, 7), 10) - 1 + n;
+  const yy = y + Math.floor(m / 12);
+  const mm = ((m % 12) + 12) % 12 + 1;
+  return yy + '-' + String(mm).padStart(2, '0');
+}
+
+// Duration in months = number of members (10 members = 10 months).
+export function bcDuration(bc) {
+  return (bc.members || []).length;
+}
+
+// Which cycle are we in? Cycle 0 = first full round of `duration` draws.
+export function bcCycle(bc) {
+  const d = bcDuration(bc);
+  if (d <= 0) return 0;
+  return Math.floor((bc.draws || []).length / d);
+}
+
+// Schedule months: from startMonth, (cycle + 1) * duration months, so the
+// list always covers the current cycle plus any completed ones.
+export function bcMonths(bc) {
+  const d = bcDuration(bc);
+  if (d <= 0) return [];
+  const count = (bcCycle(bc) + 1) * d;
+  const out = [];
+  for (let i = 0; i < count; i++) out.push(addMonths(bc.startMonth, i));
+  return out;
+}
+
+// Next month that still needs a draw (first scheduled month without one).
+export function bcNextDrawMonth(bc) {
+  const drawn = {};
+  for (const dr of bc.draws || []) drawn[dr.month] = true;
+  const months = bcMonths(bc);
+  for (const m of months) if (!drawn[m]) return m;
+  return null;
+}
+
+// Pot for one month = members x monthly amount.
+export function bcPot(bc) {
+  return (bc.members || []).length * num(bc.monthlyAmount);
+}
+
+// Members eligible for the next draw: no win yet in the CURRENT cycle.
+export function bcEligible(bc) {
+  const d = bcDuration(bc);
+  const cycle = bcCycle(bc);
+  const won = {};
+  for (let i = cycle * d; i < Math.min((bc.draws || []).length, (cycle + 1) * d); i++) {
+    won[bc.draws[i].winnerId] = true;
+  }
+  return (bc.members || []).filter(function (m) { return !won[m.id]; });
+}
+
+export function bcMonthWinner(bc, month) {
+  for (const dr of bc.draws || []) {
+    if (dr.month === month) {
+      for (const m of bc.members || []) if (m.id === dr.winnerId) return m;
+      return { id: dr.winnerId, name: '?' };
+    }
+  }
+  return null;
+}
+
+export function bcIsPaid(bc, month, memberId) {
+  for (const p of bc.payments || []) {
+    if (p.month === month && p.memberId === memberId) return true;
+  }
+  return false;
+}
+
+export function bcPaidCount(bc, month) {
+  let n = 0;
+  for (const m of bc.members || []) if (bcIsPaid(bc, month, m.id)) n++;
+  return n;
+}
+
+// Winners so far (member objects, in draw order).
+export function bcWinners(bc) {
+  const out = [];
+  for (const dr of bc.draws || []) {
+    const m = bcMonthWinner(bc, dr.month);
+    if (m) out.push(m);
+  }
+  return out;
+}
+
+export function validateCommittee(draft) {
+  if (!draft.name || !String(draft.name).trim()) return 'errNameRequired';
+  if (!(num(draft.monthlyAmount) > 0)) return 'errAmountRequired';
+  if (!draft.startMonth) return 'errDateRequired';
+  return '';
+}
+
+export function buildCommittee(draft) {
+  return {
+    id: newId(),
+    name: String(draft.name).trim(),
+    monthlyAmount: Math.round(num(draft.monthlyAmount)),
+    targetMembers: Math.max(2, Math.round(num(draft.targetMembers) || 0)),
+    startMonth: draft.startMonth,
+    createdAt: Date.now(),
+    members: [],
+    draws: [],
+    payments: [],
+  };
+}
+
+// ---- Backup export / import ----
+export function validateImport(obj) {
+  if (!obj || typeof obj !== 'object') return 'errBadFile';
+  if (obj.app !== APP_NAME && obj.version !== 1 && !Array.isArray(obj.customers)) {
+    return 'errBadFile';
+  }
+  if (!Array.isArray(obj.customers) || !Array.isArray(obj.entries) || !Array.isArray(obj.cashbook)) {
+    return 'errBadFile';
+  }
+  return '';
+}
+
+export function buildExport(state) {
+  return {
+    app: APP_NAME,
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    customers: state.customers,
+    entries: state.entries,
+    cashbook: state.cashbook,
+    committees: state.committees || [],
+    settings: state.settings,
+  };
+}

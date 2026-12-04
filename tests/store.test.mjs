@@ -1,0 +1,241 @@
+// Silkyline Khata — store unit tests. Run: node tests/store.test.mjs
+// Plain node:assert, no test framework needed.
+import assert from 'node:assert/strict';
+import {
+  CATEGORIES, addMonths, bcCycle, bcDuration, bcEligible, bcIsPaid, bcMonths,
+  bcMonthWinner, bcNextDrawMonth, bcPaidCount, bcPot, bcWinners, buildCommittee,
+  buildEntry, buildExport, cashbookTotals, customerEntries, customerMonthTotals,
+  customerTotals, dashboardTotals, emptyState, fmtDate, fmtPKR, hashPin,
+  lastMonthKey, loadState, monthKey, monthLabel, pinMatches, saveState,
+  thisMonthKey, validateCommittee, validateEntry, validateImport,
+} from '../src/store.js';
+
+let pass = 0;
+function check(name, fn) {
+  fn();
+  pass++;
+  console.log('ok - ' + name);
+}
+
+// ---------- helpers ----------
+const memStorage = () => {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, v); },
+    removeItem: (k) => { m.delete(k); },
+  };
+};
+
+// ---------- itemized udhaar ----------
+check('udhaar entry auto-totals qty x rate', () => {
+  const e = buildEntry({ type: 'udhaar', category: 'electronics', item: 'Mobile', qty: '2', rate: '50000', date: '2026-12-04', note: '' }, 'c1');
+  assert.equal(e.amount, 100000);
+  assert.equal(e.category, 'electronics');
+  assert.equal(e.item, 'Mobile');
+  assert.equal(e.type, 'udhaar');
+});
+
+check('udhaar entry with decimals (Chawal 10kg)', () => {
+  const e = buildEntry({ type: 'udhaar', category: 'kirana', item: 'Chawal 10kg', qty: '10', rate: '285', date: '2026-12-04', note: '' }, 'c1');
+  assert.equal(e.amount, 2850);
+});
+
+check('cash entry keeps typed amount, no item', () => {
+  const e = buildEntry({ type: 'cash', amount: '15000', date: '2026-12-04', note: '' }, 'c1');
+  assert.equal(e.amount, 15000);
+  assert.equal(e.category, null);
+  assert.equal(e.item, '');
+});
+
+check('validateEntry rejects missing item / qty / rate', () => {
+  assert.equal(validateEntry({ type: 'udhaar', category: 'electronics', item: '', qty: '1', rate: '100', date: '2026-12-04' }), 'errItemRequired');
+  assert.equal(validateEntry({ type: 'udhaar', category: 'electronics', item: 'Mobile', qty: '0', rate: '100', date: '2026-12-04' }), 'errQtyRequired');
+  assert.equal(validateEntry({ type: 'udhaar', category: 'electronics', item: 'Mobile', qty: '1', rate: '0', date: '2026-12-04' }), 'errRateRequired');
+  assert.equal(validateEntry({ type: 'udhaar', category: '', item: 'Mobile', qty: '1', rate: '100', date: '2026-12-04' }), 'errCategoryRequired');
+  assert.equal(validateEntry({ type: 'cash', amount: '0', date: '2026-12-04' }), 'errAmountRequired');
+  assert.equal(validateEntry({ type: 'udhaar', category: 'general', item: 'Bartan', qty: '3', rate: '500', date: '2026-12-04' }), '');
+});
+
+check('categories: electronics presets + general free text', () => {
+  assert.deepEqual(CATEGORIES.electronics, ['Mobile', 'Laptop', 'TV', 'Fridge', 'Fan', 'Washing Machine']);
+  assert.ok(CATEGORIES.kirana.includes('Chawal'));
+  assert.deepEqual(CATEGORIES.general, []);
+});
+
+check('customerTotals: udhaar - cash = balance', () => {
+  const entries = [
+    { customerId: 'c1', type: 'udhaar', amount: 100000, date: '2026-12-01' },
+    { customerId: 'c1', type: 'udhaar', amount: 2850, date: '2026-12-02' },
+    { customerId: 'c1', type: 'cash', amount: 30000, date: '2026-12-03' },
+    { customerId: 'c2', type: 'udhaar', amount: 5000, date: '2026-12-01' },
+  ];
+  assert.deepEqual(customerTotals(entries, 'c1'), { udhaar: 102850, cash: 30000, balance: 72850 });
+  assert.deepEqual(customerTotals(entries, 'c2'), { udhaar: 5000, cash: 0, balance: 5000 });
+  assert.deepEqual(customerTotals(entries, 'cX'), { udhaar: 0, cash: 0, balance: 0 });
+});
+
+check('negative balance = dena (advance payment)', () => {
+  const s = emptyState();
+  s.customers = [{ id: 'c1', name: 'Ali', phone: '' }];
+  s.entries = [{ customerId: 'c1', type: 'cash', amount: 5000, date: '2026-12-04' }];
+  const d = dashboardTotals(s, '2026-12-04');
+  assert.equal(d.totalUdhaar, 0);
+  assert.equal(d.totalDena, 5000);
+});
+
+// ---------- month-wise ----------
+check('monthKey / labels', () => {
+  assert.equal(monthKey('2026-12-04'), '2026-12');
+  assert.equal(monthLabel('2026-12', 'en'), 'Dec 2026');
+  assert.equal(monthLabel('2026-12', 'ur'), 'دسمبر 2026');
+  assert.equal(fmtDate('2026-12-04'), '04 Dec 2026');
+  assert.equal(thisMonthKey(new Date(2026, 11, 4)), '2026-12');
+  assert.equal(lastMonthKey(new Date(2026, 11, 4)), '2026-11');
+  assert.equal(lastMonthKey(new Date(2026, 0, 15)), '2025-12');
+  assert.equal(addMonths('2026-12', 1), '2027-01');
+  assert.equal(addMonths('2026-12', 10), '2027-10');
+});
+
+check('customerMonthTotals splits by month', () => {
+  const entries = [
+    { customerId: 'c1', type: 'udhaar', amount: 100000, date: '2026-11-20' },
+    { customerId: 'c1', type: 'cash', amount: 20000, date: '2026-11-25' },
+    { customerId: 'c1', type: 'udhaar', amount: 50000, date: '2026-12-02' },
+    { customerId: 'c1', type: 'cash', amount: 10000, date: '2026-12-03' },
+  ];
+  assert.deepEqual(customerMonthTotals(entries, 'c1', '2026-12'), { udhaar: 50000, cash: 10000 });
+  assert.deepEqual(customerMonthTotals(entries, 'c1', '2026-11'), { udhaar: 100000, cash: 20000 });
+  assert.deepEqual(customerMonthTotals(entries, 'c1', '2026-10'), { udhaar: 0, cash: 0 });
+});
+
+check('customerEntries month filter all/this/last', () => {
+  const now = new Date(2026, 11, 4);
+  const entries = [
+    { customerId: 'c1', type: 'udhaar', amount: 1, date: '2026-10-01', createdAt: 1 },
+    { customerId: 'c1', type: 'udhaar', amount: 2, date: '2026-11-15', createdAt: 2 },
+    { customerId: 'c1', type: 'cash', amount: 3, date: '2026-12-02', createdAt: 3 },
+    { customerId: 'c2', type: 'udhaar', amount: 9, date: '2026-12-02', createdAt: 4 },
+  ];
+  assert.equal(customerEntries(entries, 'c1', 'all', now).length, 3);
+  assert.equal(customerEntries(entries, 'c1', 'this', now).length, 1);
+  assert.equal(customerEntries(entries, 'c1', 'last', now).length, 1);
+  assert.equal(customerEntries(entries, 'c1', 'this', now)[0].amount, 3);
+  // newest first
+  assert.equal(customerEntries(entries, 'c1', 'all', now)[0].date, '2026-12-02');
+});
+
+// ---------- cashbook / dashboard ----------
+check('cashbookTotals + dashboard today', () => {
+  const s = emptyState();
+  s.cashbook = [
+    { type: 'in', amount: 20000, date: '2026-12-04' },
+    { type: 'out', amount: 5000, date: '2026-12-04' },
+    { type: 'in', amount: 3000, date: '2026-12-03' },
+  ];
+  assert.deepEqual(cashbookTotals(s.cashbook), { inTotal: 23000, outTotal: 5000, balance: 18000 });
+  s.customers = [{ id: 'c1', name: 'Ali', phone: '' }];
+  s.entries = [{ customerId: 'c1', type: 'udhaar', amount: 10000, date: '2026-12-04' }];
+  const d = dashboardTotals(s, '2026-12-04');
+  assert.equal(d.todayCount, 1);
+  assert.equal(d.todayUdhaar, 10000);
+  assert.equal(d.cashBalance, 18000);
+});
+
+check('fmtPKR', () => {
+  assert.equal(fmtPKR(12500), 'Rs 12,500');
+  assert.equal(fmtPKR(0), 'Rs 0');
+});
+
+// ---------- PIN ----------
+check('PIN hash: deterministic, matches, wrong fails', () => {
+  const h = hashPin('1234');
+  assert.equal(typeof h, 'string');
+  assert.ok(h.length > 0);
+  assert.equal(hashPin('1234'), h);
+  assert.notEqual(hashPin('4321'), h);
+  assert.equal(pinMatches('1234', h), true);
+  assert.equal(pinMatches('0000', h), false);
+  assert.equal(pinMatches('1234', null), false);
+});
+
+// ---------- backup round-trip ----------
+check('backup export/import round-trip via mock storage', () => {
+  const s = emptyState();
+  s.customers = [{ id: 'c1', name: 'Ali', phone: '0300' }];
+  s.entries = [buildEntry({ type: 'udhaar', category: 'electronics', item: 'TV', qty: '1', rate: '85000', date: '2026-12-04', note: '' }, 'c1')];
+  s.cashbook = [{ id: 'k1', date: '2026-12-04', type: 'in', category: 'sale', amount: 5000, note: '', createdAt: 1 }];
+  s.committees = [buildCommittee({ name: 'Dec Committee', monthlyAmount: '5000', targetMembers: 10, startMonth: '2026-12' })];
+  const exp = buildExport(s);
+  assert.equal(validateImport(exp), '');
+  assert.equal(validateImport({}), 'errBadFile');
+  assert.equal(validateImport({ customers: 'x' }), 'errBadFile');
+  const st = memStorage();
+  assert.equal(saveState(st, s), true);
+  const back = loadState(st);
+  assert.equal(back.customers[0].name, 'Ali');
+  assert.equal(back.entries[0].amount, 85000);
+  assert.equal(back.committees[0].name, 'Dec Committee');
+  assert.equal(loadState(memStorage()).customers.length, 0);
+});
+
+// ---------- BC / committee ----------
+function mkBc() {
+  const bc = buildCommittee({ name: 'December Committee', monthlyAmount: '5000', targetMembers: 10, startMonth: '2026-12' });
+  bc.members = [
+    { id: 'm1', name: 'Ali', phone: '', joinedAt: 1 },
+    { id: 'm2', name: 'Bilal', phone: '', joinedAt: 2 },
+    { id: 'm3', name: 'Usman', phone: '', joinedAt: 3 },
+  ];
+  return bc;
+}
+
+check('BC create + validate', () => {
+  assert.equal(validateCommittee({ name: '', monthlyAmount: '5000', startMonth: '2026-12' }), 'errNameRequired');
+  assert.equal(validateCommittee({ name: 'X', monthlyAmount: '0', startMonth: '2026-12' }), 'errAmountRequired');
+  assert.equal(validateCommittee({ name: 'X', monthlyAmount: '5000', startMonth: '' }), 'errDateRequired');
+  const bc = mkBc();
+  assert.equal(bc.monthlyAmount, 5000);
+  assert.equal(bc.targetMembers, 10);
+  assert.equal(bcDuration(bc), 3);
+  assert.equal(bcPot(bc), 15000);
+});
+
+check('BC schedule months = duration from start', () => {
+  const bc = mkBc();
+  assert.deepEqual(bcMonths(bc), ['2026-12', '2027-01', '2027-02']);
+  assert.equal(bcNextDrawMonth(bc), '2026-12');
+  assert.equal(bcCycle(bc), 0);
+});
+
+check('BC eligible excludes winners in current cycle, resets next cycle', () => {
+  const bc = mkBc();
+  assert.equal(bcEligible(bc).length, 3);
+  bc.draws.push({ month: '2026-12', winnerId: 'm1', cycle: 0, drawnAt: 1 });
+  assert.deepEqual(bcEligible(bc).map((m) => m.id), ['m2', 'm3']);
+  assert.equal(bcNextDrawMonth(bc), '2027-01');
+  assert.equal(bcMonthWinner(bc, '2026-12').name, 'Ali');
+  assert.equal(bcMonthWinner(bc, '2027-01'), null);
+  bc.draws.push({ month: '2027-01', winnerId: 'm2', cycle: 0, drawnAt: 2 });
+  bc.draws.push({ month: '2027-02', winnerId: 'm3', cycle: 0, drawnAt: 3 });
+  // Cycle complete: a new cycle starts immediately, everyone eligible again.
+  assert.equal(bcCycle(bc), 1);
+  assert.equal(bcEligible(bc).length, 3);
+  assert.deepEqual(bcMonths(bc).slice(3), ['2027-03', '2027-04', '2027-05']);
+  assert.equal(bcNextDrawMonth(bc), '2027-03');
+  assert.equal(bcWinners(bc).length, 3);
+});
+
+check('BC payments tick per month per member', () => {
+  const bc = mkBc();
+  assert.equal(bcIsPaid(bc, '2026-12', 'm1'), false);
+  assert.equal(bcPaidCount(bc, '2026-12'), 0);
+  bc.payments.push({ month: '2026-12', memberId: 'm1', paidAt: 1 });
+  bc.payments.push({ month: '2026-12', memberId: 'm2', paidAt: 2 });
+  assert.equal(bcIsPaid(bc, '2026-12', 'm1'), true);
+  assert.equal(bcIsPaid(bc, '2027-01', 'm1'), false);
+  assert.equal(bcPaidCount(bc, '2026-12'), 2);
+  assert.equal(bcPaidCount(bc, '2027-01'), 0);
+});
+
+console.log('\nAll ' + pass + ' store tests passed.');
