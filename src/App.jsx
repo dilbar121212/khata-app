@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   APP_NAME, CATEGORIES, CATEGORY_ORDER, OTHER_ITEM,
-  bcCycle, bcDuration, bcEligible, bcIsPaid, bcMonths, bcMonthWinner,
+  bcCanAddMember, bcCanDeleteMember, bcCycle, bcDuration, bcEligible,
+  bcHasReceived, bcHisaab, bcIsPaid, bcLastDraw, bcMonths, bcMonthWinner,
   bcNextDrawMonth, bcPaidCount, bcPot, bcWinners, buildCommittee,
+  deleteBcMember, updateBcMember,
   buildEntry, buildExport, cashbookTotals, customerEntries, customerMonthTotals,
   customerTotals, dashboardTotals, emptyState, fmtDate, fmtPKR, hashPin,
   loadState, monthKey, monthLabel, newId, num, pinMatches,
@@ -912,7 +914,10 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
   const tr = function (k) { return t(lang, k); };
   const [memberName, setMemberName] = useState('');
   const [memberPhone, setMemberPhone] = useState('');
-  const [winner, setWinner] = useState(null);
+  const [editId, setEditId] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [memberErr, setMemberErr] = useState('');
   const [recMonth, setRecMonth] = useState(null);
   const nextMonth = bcNextDrawMonth(bc);
   const eligible = bcEligible(bc);
@@ -922,13 +927,18 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
   const cycle = bcCycle(bc);
   const shownMonth = recMonth || (months.length ? months[months.length - 1] : bc.startMonth);
   const shownWinner = bcMonthWinner(bc, shownMonth);
+  // Winner banner + history are derived from PERSISTED draws, never from
+  // local state — so they are still there after closing/reopening the app.
+  const lastDraw = bcLastDraw(bc);
+  const lastWinner = lastDraw ? bcMonthWinner(bc, lastDraw.month) : null;
+  const hisaab = bcHisaab(bc);
+  const full = !bcCanAddMember(bc);
 
   function recordDraw(w) {
     if (!nextMonth) return;
     onUpdate(function (b) {
       b.draws.push({ month: nextMonth, winnerId: w.id, cycle: bcCycle(b), drawnAt: Date.now() });
     });
-    setWinner(w);
     setRecMonth(nextMonth);
     onToast(tr('drawSaved'));
   }
@@ -954,11 +964,25 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
         </div>
       </div>
 
+      <div className="section-title">{tr('bcHisaab')}</div>
+      <div className="card">
+        <div className="grid3">
+          <div className="mini-stat"><div>{tr('members')}</div><b>{hisaab.members}</b></div>
+          <div className="mini-stat green"><div>{tr('winnersSoFar')}</div><b>{hisaab.winners}</b></div>
+          <div className="mini-stat teal"><div>{tr('perPerson')}</div><b>{fmtPKR(hisaab.pot)}</b></div>
+        </div>
+        <div className="grid3" style={{ marginTop: 8 }}>
+          <div className="mini-stat green"><div>{tr('totalDistributed')}</div><b>{fmtPKR(hisaab.distributed)}</b></div>
+          <div className="mini-stat"><div>{tr('remainingDraws')}</div><b>{hisaab.remainingDraws}</b></div>
+          <div className="mini-stat amber"><div>{tr('remainingBalance')}</div><b>{fmtPKR(hisaab.remainingBalance)}</b></div>
+        </div>
+      </div>
+
       <div className="section-title">{tr('spinWheel')}</div>
       {bc.members.length < 2 ? (
         <div className="card muted">{tr('needMembers')}</div>
       ) : (
-        <div className="card" style={{ textAlign: 'center' }}>
+        <div className="card wheel-card" style={{ textAlign: 'center' }}>
           <Wheel
             lang={lang}
             members={eligible}
@@ -971,32 +995,77 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
           {eligible.length === 0 && <div className="muted-text">{tr('noEligible')}</div>}
         </div>
       )}
-      {winner && (
+      {lastDraw && lastWinner && (
         <div className="card winner-banner">
-          {tr('winnerIs')}: <b>{winner.name}</b> 🎉
+          {tr('winnerIs')}: <b>{lastWinner.name}</b> 🎉
+          <div className="winner-sub">{monthLabel(lastDraw.month, lang)} · {tr('pot')}: {fmtPKR(bcPot(bc))}</div>
         </div>
       )}
 
+      <div className="section-title">{tr('drawHistory')}</div>
+      {bc.draws.length === 0 ? (
+        <div className="card muted">{tr('noDraws')}</div>
+      ) : (
+        bc.draws.slice().reverse().map(function (dr) {
+          const w = bcMonthWinner(bc, dr.month);
+          return (
+            <div key={dr.month + '-' + dr.winnerId} className="rowcard">
+              <span className="avatar">{w ? w.name.slice(0, 1) : '?'}</span>
+              <span className="row-main">
+                <span className="row-name">{w ? w.name : '?'}</span>
+                <span className="row-sub">{monthLabel(dr.month, lang)}</span>
+              </span>
+              <span className="row-amt green">{fmtPKR(bcPot(bc))}</span>
+            </div>
+          );
+        })
+      )}
+
       <div className="section-title">{tr('members')}</div>
-      <div className="card">
-        <input className="input" value={memberName} placeholder={tr('memberName')}
-          onChange={function (e) { setMemberName(e.target.value); }} />
-        <input className="input" value={memberPhone} placeholder={tr('phoneOptional')} inputMode="tel"
-          onChange={function (e) { setMemberPhone(e.target.value); }} />
-        <button className="btn primary full" onClick={function () {
-          if (!memberName.trim()) return;
-          onUpdate(function (b) {
-            b.members.push({ id: newId(), name: memberName.trim(), phone: memberPhone.trim(), joinedAt: Date.now() });
-          });
-          setMemberName(''); setMemberPhone('');
-          onToast(tr('memberAdded'));
-        }}>{tr('addMember')}</button>
-      </div>
+      {memberErr && <div className="err">{memberErr}</div>}
+      {full ? (
+        <div className="card muted">{tr('bcFull')}</div>
+      ) : (
+        <div className="card">
+          <input className="input" value={memberName} placeholder={tr('memberName')}
+            onChange={function (e) { setMemberName(e.target.value); }} />
+          <input className="input" value={memberPhone} placeholder={tr('phoneOptional')} inputMode="tel"
+            onChange={function (e) { setMemberPhone(e.target.value); }} />
+          <button className="btn primary full" onClick={function () {
+            if (!memberName.trim()) return;
+            if (!bcCanAddMember(bc)) { setMemberErr(tr('bcFull')); return; }
+            onUpdate(function (b) {
+              b.members.push({ id: newId(), name: memberName.trim(), phone: memberPhone.trim(), joinedAt: Date.now() });
+            });
+            setMemberName(''); setMemberPhone('');
+            onToast(tr('memberAdded'));
+          }}>{tr('addMember')}</button>
+        </div>
+      )}
       {bc.members.length === 0 ? (
         <div className="card muted">{tr('noMembers')}</div>
       ) : (
         bc.members.map(function (m) {
-          const got = winners.some(function (w) { return w.id === m.id; });
+          const got = bcHasReceived(bc, m.id);
+          if (editId === m.id) {
+            return (
+              <div key={m.id} className="card">
+                <input className="input" value={editName} placeholder={tr('memberName')}
+                  onChange={function (e) { setEditName(e.target.value); }} />
+                <input className="input" value={editPhone} placeholder={tr('phoneOptional')} inputMode="tel"
+                  onChange={function (e) { setEditPhone(e.target.value); }} />
+                <div className="row-actions">
+                  <button className="btn primary" onClick={function () {
+                    if (!editName.trim()) { setMemberErr(tr('nameRequired')); return; }
+                    onUpdate(function (b) { updateBcMember(b, m.id, { name: editName, phone: editPhone }); });
+                    setEditId(null); setMemberErr('');
+                    onToast(tr('memberUpdated'));
+                  }}>{tr('save')}</button>
+                  <button className="btn ghost" onClick={function () { setEditId(null); setMemberErr(''); }}>{tr('cancel')}</button>
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={m.id} className="rowcard">
               <span className="avatar">{m.name.slice(0, 1)}</span>
@@ -1004,8 +1073,21 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
                 <span className="row-name">{m.name}</span>
                 <span className="row-sub">{m.phone || ''}</span>
               </span>
-              <span className={'row-amt ' + (got ? 'green' : 'amber')}>
-                {got ? tr('receivedBc') : tr('notYet')}
+              <span className={'status-chip ' + (got ? 'ok' : 'wait')}>
+                {got ? '✓ ' + tr('receivedBc') : tr('notYet')}
+              </span>
+              <span className="member-actions">
+                <button className="btn ghost small" onClick={function () {
+                  setEditId(m.id); setEditName(m.name); setEditPhone(m.phone || ''); setMemberErr('');
+                }}>{tr('edit')}</button>
+                <button className="btn danger-ghost small" onClick={function () {
+                  if (!bcCanDeleteMember(bc, m.id)) { setMemberErr(tr('deleteBlocked')); return; }
+                  if (window.confirm(tr('deleteMember') + '\n' + tr('deleteMemberWarn'))) {
+                    onUpdate(function (b) { deleteBcMember(b, m.id); });
+                    setMemberErr('');
+                    onToast(tr('memberDeleted'));
+                  }
+                }}>{tr('delete')}</button>
               </span>
             </div>
           );

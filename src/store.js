@@ -396,6 +396,77 @@ export function bcWinners(bc) {
   return out;
 }
 
+// Most recent draw (persisted), or null. The winner banner is derived from
+// this — never from React local state — so it survives closing/reopening.
+export function bcLastDraw(bc) {
+  const draws = bc.draws || [];
+  return draws.length ? draws[draws.length - 1] : null;
+}
+
+// Has this member already received the BC (in any draw)?
+export function bcHasReceived(bc, memberId) {
+  for (const dr of bc.draws || []) if (dr.winnerId === memberId) return true;
+  return false;
+}
+
+// Member cap: never more members than targetMembers. Legacy BCs without a
+// target (or with target 0) are uncapped.
+export function bcCanAddMember(bc) {
+  const target = num(bc.targetMembers);
+  if (!(target > 0)) return true;
+  return (bc.members || []).length < target;
+}
+
+// A member who already received the BC can never be deleted.
+export function bcCanDeleteMember(bc, memberId) {
+  return !bcHasReceived(bc, memberId);
+}
+
+// Mutates bc: removes the member and their payment ticks. Returns false
+// when the member already received the BC (blocked) or does not exist.
+export function deleteBcMember(bc, memberId) {
+  if (!bcCanDeleteMember(bc, memberId)) return false;
+  const before = (bc.members || []).length;
+  bc.members = (bc.members || []).filter(function (m) { return m.id !== memberId; });
+  if (bc.members.length === before) return false;
+  bc.payments = (bc.payments || []).filter(function (p) { return p.memberId !== memberId; });
+  return true;
+}
+
+// Mutates bc: updates a member's name/phone. Returns false when the member
+// does not exist or the new name is empty.
+export function updateBcMember(bc, memberId, patch) {
+  const m = (bc.members || []).find(function (x) { return x.id === memberId; });
+  if (!m) return false;
+  if (patch && patch.name !== undefined) {
+    const name = String(patch.name).trim();
+    if (!name) return false;
+    m.name = name;
+  }
+  if (patch && patch.phone !== undefined) m.phone = String(patch.phone).trim();
+  return true;
+}
+
+// BC hisaab summary — all derived from persisted data, so it survives
+// reopening. Remaining draws = draws left in the current cycle (a full
+// cycle's worth when the previous cycle just completed).
+export function bcHisaab(bc) {
+  const members = (bc.members || []).length;
+  const pot = bcPot(bc);
+  const d = bcDuration(bc);
+  const drawn = (bc.draws || []).length;
+  const inCycle = d > 0 ? drawn % d : 0;
+  const remainingDraws = d > 0 ? (inCycle === 0 ? d : d - inCycle) : 0;
+  return {
+    members: members,
+    winners: drawn,
+    distributed: drawn * pot,
+    pot: pot,
+    remainingDraws: remainingDraws,
+    remainingBalance: remainingDraws * pot,
+  };
+}
+
 export function validateCommittee(draft) {
   if (!draft.name || !String(draft.name).trim()) return 'errNameRequired';
   if (!(num(draft.monthlyAmount) > 0)) return 'errAmountRequired';

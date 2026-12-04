@@ -2,12 +2,13 @@
 // Plain node:assert, no test framework needed.
 import assert from 'node:assert/strict';
 import {
-  CATEGORIES, addMonths, bcCycle, bcDuration, bcEligible, bcIsPaid, bcMonths,
+  CATEGORIES, addMonths, bcCanAddMember, bcCanDeleteMember, bcCycle, bcDuration,
+  bcEligible, bcHasReceived, bcHisaab, bcIsPaid, bcLastDraw, bcMonths,
   bcMonthWinner, bcNextDrawMonth, bcPaidCount, bcPot, bcWinners, buildCommittee,
   buildEntry, buildExport, cashbookTotals, customerEntries, customerMonthTotals,
-  customerTotals, dashboardTotals, emptyState, fmtDate, fmtPKR, hashPin,
-  lastMonthKey, loadState, monthKey, monthLabel, pinMatches, saveState,
-  thisMonthKey, validateCommittee, validateEntry, validateImport,
+  customerTotals, dashboardTotals, deleteBcMember, emptyState, fmtDate, fmtPKR,
+  hashPin, lastMonthKey, loadState, monthKey, monthLabel, pinMatches, saveState,
+  thisMonthKey, updateBcMember, validateCommittee, validateEntry, validateImport,
 } from '../src/store.js';
 
 let pass = 0;
@@ -236,6 +237,58 @@ check('BC payments tick per month per member', () => {
   assert.equal(bcIsPaid(bc, '2027-01', 'm1'), false);
   assert.equal(bcPaidCount(bc, '2026-12'), 2);
   assert.equal(bcPaidCount(bc, '2027-01'), 0);
+});
+
+check('BC member cap: cannot add beyond targetMembers', () => {
+  const bc = mkBc();
+  bc.targetMembers = 3;
+  assert.equal(bcCanAddMember(bc), false);
+  bc.members.pop();
+  assert.equal(bcCanAddMember(bc), true);
+  const noTarget = mkBc();
+  noTarget.targetMembers = 0;
+  assert.equal(bcCanAddMember(noTarget), true);
+});
+
+check('BC delete blocked for winner, allowed for others (payments go too)', () => {
+  const bc = mkBc();
+  bc.draws.push({ month: '2026-12', winnerId: 'm1', cycle: 0, drawnAt: 1 });
+  bc.payments.push({ month: '2026-12', memberId: 'm2', paidAt: 1 });
+  assert.equal(bcHasReceived(bc, 'm1'), true);
+  assert.equal(bcHasReceived(bc, 'm2'), false);
+  assert.equal(bcCanDeleteMember(bc, 'm1'), false);
+  assert.equal(deleteBcMember(bc, 'm1'), false);
+  assert.equal(bc.members.length, 3);
+  assert.equal(bcCanDeleteMember(bc, 'm2'), true);
+  assert.equal(deleteBcMember(bc, 'm2'), true);
+  assert.equal(bc.members.length, 2);
+  assert.equal(bc.payments.length, 0);
+  assert.equal(deleteBcMember(bc, 'mX'), false);
+});
+
+check('BC member edit: rename + phone, empty name rejected', () => {
+  const bc = mkBc();
+  assert.equal(updateBcMember(bc, 'm1', { name: '  Ahmed  ', phone: ' 0300 ' }), true);
+  assert.equal(bc.members[0].name, 'Ahmed');
+  assert.equal(bc.members[0].phone, '0300');
+  assert.equal(updateBcMember(bc, 'm1', { name: '   ' }), false);
+  assert.equal(bc.members[0].name, 'Ahmed');
+  assert.equal(updateBcMember(bc, 'mX', { name: 'Z' }), false);
+});
+
+check('BC last draw + hisaab derived from persisted draws', () => {
+  const bc = mkBc();
+  assert.equal(bcLastDraw(bc), null);
+  assert.deepEqual(bcHisaab(bc), { members: 3, winners: 0, distributed: 0, pot: 15000, remainingDraws: 3, remainingBalance: 45000 });
+  bc.draws.push({ month: '2026-12', winnerId: 'm1', cycle: 0, drawnAt: 1 });
+  bc.draws.push({ month: '2027-01', winnerId: 'm2', cycle: 0, drawnAt: 2 });
+  assert.equal(bcLastDraw(bc).month, '2027-01');
+  assert.equal(bcLastDraw(bc).winnerId, 'm2');
+  assert.deepEqual(bcHisaab(bc), { members: 3, winners: 2, distributed: 30000, pot: 15000, remainingDraws: 1, remainingBalance: 15000 });
+  // Cycle complete: a fresh cycle starts, remaining = full duration again.
+  bc.draws.push({ month: '2027-02', winnerId: 'm3', cycle: 0, drawnAt: 3 });
+  assert.equal(bcHisaab(bc).remainingDraws, 3);
+  assert.equal(bcHisaab(bc).remainingBalance, 45000);
 });
 
 console.log('\nAll ' + pass + ' store tests passed.');
