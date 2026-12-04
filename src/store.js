@@ -1,10 +1,29 @@
-// Silkyline Khata — pure data layer (no React, no network).
+// Hisab Khata — pure data layer (no React, no network).
 // All data lives ONLY in the device's localStorage. No server, no account,
 // no tracking, no analytics. This file is unit-tested in Node (see tests).
 
 export const STORAGE_KEY = 'silkyline-khata-v1';
-export const APP_NAME = 'Silkyline Khata';
+export const APP_NAME = 'Hisab Khata';
 export const CONTACT_EMAIL = 'silkylineai@gmail.com';
+
+// ---- Currency ----
+// User picks one in Settings (default PKR). Same localStorage key and data
+// shape as v1 — only the display symbol changes.
+export const CURRENCIES = {
+  PKR: { symbol: 'Rs', label: 'PKR — Rs' },
+  INR: { symbol: '₹', label: 'INR — ₹' },
+  BDT: { symbol: '৳', label: 'BDT — ৳' },
+};
+
+export function currencySymbol(code) {
+  const c = CURRENCIES[code];
+  return c ? c.symbol : 'Rs';
+}
+
+export function fmtMoney(n, code) {
+  const v = Math.round(Number(n) || 0);
+  return currencySymbol(code) + ' ' + v.toLocaleString('en-US');
+}
 
 // ---- Categories (item-waala udhaar) ----
 // electronics: preset device list + "Other" (user types own name)
@@ -75,9 +94,8 @@ export function fmtDate(iso) {
   return d + ' ' + MONTHS_EN[m - 1] + ' ' + y;
 }
 
-export function fmtPKR(n) {
-  const v = Math.round(Number(n) || 0);
-  return 'Rs ' + v.toLocaleString('en-US');
+export function fmtPKR(n, code) {
+  return fmtMoney(n, code);
 }
 
 export function num(v) {
@@ -114,7 +132,7 @@ export function emptyState() {
     entries: [],
     cashbook: [],
     committees: [],
-    settings: { lang: 'ur', businessName: APP_NAME, pinHash: null, pinEnabled: false },
+    settings: { lang: 'ur', businessName: APP_NAME, pinHash: null, pinEnabled: false, currency: 'PKR' },
   };
 }
 
@@ -315,9 +333,13 @@ export function addMonths(key, n) {
   return yy + '-' + String(mm).padStart(2, '0');
 }
 
-// Duration in months = number of members (10 members = 10 months).
+// Duration in months = target members, fixed at creation. LEGACY DATA: a
+// committee created before the cap was enforced may already have MORE
+// members than its target (e.g. 13 members in a 10-target BC). Duration is
+// then the larger of the two, so it displays 13/13 — never 13/10.
 export function bcDuration(bc) {
-  return (bc.members || []).length;
+  const target = num(bc.targetMembers);
+  return Math.max(target > 0 ? target : 0, (bc.members || []).length);
 }
 
 // Which cycle are we in? Cycle 0 = first full round of `duration` draws.
@@ -409,6 +431,38 @@ export function bcHasReceived(bc, memberId) {
   return false;
 }
 
+// Has this member paid ANY installment (any month)?
+export function bcHasPaidAny(bc, memberId) {
+  for (const p of bc.payments || []) if (p.memberId === memberId) return true;
+  return false;
+}
+
+// The month (YYYY-MM) this member won the BC, or null if not yet.
+export function bcWinMonth(bc, memberId) {
+  for (const dr of bc.draws || []) if (dr.winnerId === memberId) return dr.month;
+  return null;
+}
+
+// Current collection month: the next month still needing a draw, or the
+// last scheduled month once all are drawn.
+export function bcCurrentMonth(bc) {
+  const next = bcNextDrawMonth(bc);
+  if (next) return next;
+  const months = bcMonths(bc);
+  return months.length ? months[months.length - 1] : bc.startMonth;
+}
+
+// Balance sheet for the History tab: everything collected (all ticked
+// installments x monthly amount), everything distributed (draws x pot),
+// and the cash still in hand.
+export function bcBalanceSheet(bc) {
+  const monthly = num(bc.monthlyAmount);
+  let collected = 0;
+  for (const p of bc.payments || []) collected += monthly;
+  const distributed = (bc.draws || []).length * bcPot(bc);
+  return { collected: collected, distributed: distributed, balance: collected - distributed };
+}
+
 // Member cap: never more members than targetMembers. Legacy BCs without a
 // target (or with target 0) are uncapped.
 export function bcCanAddMember(bc) {
@@ -417,9 +471,10 @@ export function bcCanAddMember(bc) {
   return (bc.members || []).length < target;
 }
 
-// A member who already received the BC can never be deleted.
+// SAFETY LOCK: a member can NEVER be deleted once they have received
+// their BC or paid any installment (edit name/phone only).
 export function bcCanDeleteMember(bc, memberId) {
-  return !bcHasReceived(bc, memberId);
+  return !bcHasReceived(bc, memberId) && !bcHasPaidAny(bc, memberId);
 }
 
 // Mutates bc: removes the member and their payment ticks. Returns false

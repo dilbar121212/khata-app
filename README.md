@@ -1,4 +1,4 @@
-# Silkyline Khata — سلکی لائن کھاتہ
+# Hisab Khata — حساب کھاتہ
 
 A professional Pakistani khata / udhaar ledger app for shopkeepers. Urdu-first with English toggle. **All data stays only on the device** (localStorage) — no server, no account, no tracking, no ads. That is what makes it Play Store safe: Data Safety = "no data collected".
 
@@ -24,7 +24,7 @@ React 19 + Vite. `npm install && npm run build` → `dist/` (base `./`, works on
 
 ## Android
 
-Wrapper in `../khata-app-android` (manual aapt2/d8 build, same pattern as Loungeo/Ramzan). Signed with the shared Silkyline Studio release keystore. Package `com.silkyline.khata`, versionCode 1, versionName 1.0.0, targetSdk 34.
+Wrapper in `../khata-app-android` (manual aapt2/d8 build, same pattern as Loungeo/Ramzan). Signed with the shared Silkyline Studio release keystore. Package `com.silkyline.khata` (unchanged — updates keep working), versionCode 4, versionName 2.0.0, targetSdk 34.
 
 ## Privacy
 

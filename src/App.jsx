@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   APP_NAME, CATEGORIES, CATEGORY_ORDER, OTHER_ITEM,
-  bcCanAddMember, bcCanDeleteMember, bcCycle, bcDuration, bcEligible,
-  bcHasReceived, bcHisaab, bcIsPaid, bcLastDraw, bcMonths, bcMonthWinner,
-  bcNextDrawMonth, bcPaidCount, bcPot, bcWinners, buildCommittee,
-  deleteBcMember, updateBcMember,
-  buildEntry, buildExport, cashbookTotals, customerEntries, customerMonthTotals,
-  customerTotals, dashboardTotals, emptyState, fmtDate, fmtPKR, hashPin,
-  loadState, monthKey, monthLabel, newId, num, pinMatches,
-  saveState, thisMonthKey, todayISO, validateCommittee, validateEntry, validateImport,
+  bcBalanceSheet, bcCanAddMember, bcCanDeleteMember, bcCurrentMonth, bcCycle,
+  bcDuration, bcEligible, bcHasPaidAny, bcHasReceived, bcHisaab, bcIsPaid,
+  bcLastDraw, bcMonths, bcMonthWinner, bcNextDrawMonth, bcPaidCount, bcPot,
+  bcWinMonth, bcWinners, buildCommittee, buildEntry, buildExport,
+  cashbookTotals, currencySymbol, customerEntries, customerMonthTotals,
+  customerTotals, dashboardTotals, deleteBcMember, emptyState, fmtDate,
+  fmtMoney, hashPin, loadState, monthKey, monthLabel, newId, num, pinMatches,
+  saveState, thisMonthKey, todayISO, updateBcMember, validateCommittee,
+  validateEntry, validateImport,
 } from './store.js';
 import { categoryName, t } from './i18n.js';
 
@@ -22,17 +23,125 @@ function openWa(text) {
   window.open(waLink(text), '_blank');
 }
 
+// ---- Lightweight confetti (canvas, no dependency, offline-safe) ----
+// Guarded everywhere: jsdom / old WebViews without canvas or AudioContext
+// simply skip the celebration instead of breaking the app.
+function fireConfetti() {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'confetti-canvas';
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx) { canvas.remove(); return; }
+    canvas.width = window.innerWidth || 360;
+    canvas.height = window.innerHeight || 640;
+    const colors = ['#0D5C46', '#10B981', '#F59E0B', '#FFFFFF', '#FBBF24'];
+    const parts = [];
+    for (let i = 0; i < 120; i++) {
+      parts.push({
+        x: Math.random() * canvas.width,
+        y: -20 - Math.random() * canvas.height * 0.3,
+        w: 6 + Math.random() * 6, h: 8 + Math.random() * 8,
+        vy: 2 + Math.random() * 3, vx: -1.5 + Math.random() * 3,
+        rot: Math.random() * 360, vr: -3 + Math.random() * 6,
+        color: colors[i % colors.length],
+      });
+    }
+    const start = Date.now();
+    (function frame() {
+      const el = Date.now() - start;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = false;
+      for (const p of parts) {
+        p.y += p.vy; p.x += p.vx; p.rot += p.vr;
+        if (p.y < canvas.height + 20) alive = true;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rot * Math.PI) / 180);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      if (alive && el < 4000 && window.requestAnimationFrame) window.requestAnimationFrame(frame);
+      else canvas.remove();
+    })();
+  } catch (e) { /* confetti is cosmetic */ }
+}
+
+// ---- Small WebAudio fanfare (oscillator only, no audio files) ----
+function playFanfare() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC();
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach(function (f, i) {
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const t0 = ac.currentTime + i * 0.14;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+      o.connect(g);
+      g.connect(ac.destination);
+      o.start(t0);
+      o.stop(t0 + 0.55);
+    });
+  } catch (e) { /* sound is cosmetic */ }
+}
+
+// ---- WhatsApp receipts (text; wa.me/?text= — no number hardcoded) ----
+function paymentReceiptText(lang, state, bc, member, month) {
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const paidMonths = (bc.payments || []).filter(function (p) { return p.memberId === member.id; }).length;
+  const remainingMonths = Math.max(0, bcDuration(bc) - paidMonths);
+  const lines = [];
+  lines.push('🧾 ' + t(lang, 'receiptTitle') + ' — ' + bc.name);
+  lines.push(t(lang, 'name') + ': ' + member.name);
+  lines.push(monthLabel(month, lang));
+  lines.push(t(lang, 'amountPaid') + ': ' + fmtMoney(bc.monthlyAmount, cur));
+  lines.push(t(lang, 'date') + ': ' + fmtDate(todayISO()));
+  lines.push(t(lang, 'remainingBalance') + ': ' + fmtMoney(remainingMonths * num(bc.monthlyAmount), cur) + ' (' + remainingMonths + ' ' + t(lang, 'monthsUnit') + ')');
+  lines.push('— ' + state.settings.businessName);
+  return lines.join('\n');
+}
+
+function winnerReceiptText(lang, state, bc, winner, month) {
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const lines = [];
+  lines.push('🎉 ' + t(lang, 'winnerCongrats') + ' — ' + bc.name);
+  lines.push(t(lang, 'winnerNameLabel') + ': ' + winner.name);
+  lines.push(monthLabel(month, lang));
+  lines.push(t(lang, 'amountReceived') + ': ' + fmtMoney(bcPot(bc), cur));
+  lines.push(t(lang, 'date') + ': ' + fmtDate(todayISO()));
+  lines.push(t(lang, 'remainingBalance') + ': ' + fmtMoney(bcHisaab(bc).remainingBalance, cur));
+  lines.push('— ' + state.settings.businessName);
+  return lines.join('\n');
+}
+
+function installmentReminderText(lang, state, bc, member, month) {
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  if (lang === 'ur') {
+    return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName;
+  }
+  return 'Assalam o Alaikum ' + member.name + ', your ' + monthLabel(month, lang) + ' installment of ' + fmtMoney(bc.monthlyAmount, cur) + ' for ' + bc.name + ' is pending. Kindly pay soon. — ' + state.settings.businessName;
+}
+
 export default function App() {
   const [state, setState] = useState(function () { return loadState(ls); });
   const [tab, setTab] = useState('dashboard');
   const [customerId, setCustomerId] = useState(null);
   const [bcId, setBcId] = useState(null);
+  const [bcTabId, setBcTabId] = useState(null);
   const [unlocked, setUnlocked] = useState(false);
   const [toast, setToast] = useState('');
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showCard, setShowCard] = useState(false);
 
   const lang = (state.settings && state.settings.lang) || 'ur';
+  const cur = (state.settings && state.settings.currency) || 'PKR';
   const tr = function (key) { return t(lang, key); };
 
   useEffect(function () {
@@ -55,6 +164,18 @@ export default function App() {
       const next = JSON.parse(JSON.stringify(prev));
       fn(next);
       return next;
+    });
+  }
+
+  // Committee picked for the Members / Lucky Draw / History tabs
+  // (first committee by default; picker chips switch it).
+  const committees = state.committees || [];
+  const bcTab = committees.find(function (b) { return b.id === bcTabId; }) || committees[0] || null;
+
+  function updateCommittee(id, fn) {
+    update(function (s) {
+      const b = (s.committees || []).find(function (x) { return x.id === id; });
+      if (b) fn(b);
     });
   }
 
@@ -87,7 +208,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <div className="logo">K</div>
+          <div className="logo">H</div>
           <div>
             <div className="brand-name">{lang === 'ur' ? tr('appName') : APP_NAME}</div>
             <div className="brand-sub">{tr('tagline')}</div>
@@ -132,26 +253,53 @@ export default function App() {
           <BCDetail
             lang={lang}
             bc={bcSelected}
+            cur={cur}
+            business={state.settings.businessName}
             onBack={function () { setBcId(null); }}
-            onUpdate={function (fn) {
-              update(function (s) {
-                const b = s.committees.find(function (x) { return x.id === bcSelected.id; });
-                if (b) fn(b);
-              });
-            }}
+            onUpdate={function (fn) { updateCommittee(bcSelected.id, fn); }}
             onToast={function (msg) { setToast(msg); }}
           />
         ) : tab === 'dashboard' ? (
           <Dashboard
             lang={lang}
             state={state}
+            bc={bcTab}
             onOpenCustomer={function (id) { setCustomerId(id); setTab('khata'); }}
             onGoTab={function (tb) { setTab(tb); }}
+          />
+        ) : tab === 'members' ? (
+          <MembersTab
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onPickBc={function (id) { setBcTabId(id); }}
+            onUpdate={function (fn) { if (bcTab) updateCommittee(bcTab.id, fn); }}
+            onGoBc={function () { setTab('bc'); }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : tab === 'draw' ? (
+          <DrawTab
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onPickBc={function (id) { setBcTabId(id); }}
+            onUpdate={function (fn) { if (bcTab) updateCommittee(bcTab.id, fn); }}
+            onGoBc={function () { setTab('bc'); }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : tab === 'history' ? (
+          <HistoryTab
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onPickBc={function (id) { setBcTabId(id); }}
+            onGoBc={function () { setTab('bc'); }}
           />
         ) : tab === 'khata' ? (
           <CustomersList
             lang={lang}
             state={state}
+            onBack={function () { setTab('dashboard'); }}
             onOpen={function (id) { setCustomerId(id); }}
             onAdd={function (name, phone) {
               update(function (s) {
@@ -164,6 +312,7 @@ export default function App() {
           <CashbookView
             lang={lang}
             state={state}
+            onBack={function () { setTab('dashboard'); }}
             onAdd={function (rec) {
               update(function (s) { s.cashbook.push(rec); });
               setToast(tr('cashSaved'));
@@ -179,12 +328,14 @@ export default function App() {
           <WasooliView
             lang={lang}
             state={state}
+            onBack={function () { setTab('dashboard'); }}
             onOpen={function (id) { setCustomerId(id); }}
           />
         ) : tab === 'bc' ? (
           <BCView
             lang={lang}
             state={state}
+            onBack={function () { setTab('dashboard'); }}
             onOpen={function (id) { setBcId(id); }}
             onCreate={function (draft) {
               update(function (s) { s.committees.push(buildCommittee(draft)); });
@@ -195,7 +346,9 @@ export default function App() {
           <SettingsView
             lang={lang}
             state={state}
+            onBack={function () { setTab('dashboard'); }}
             onLang={function (l) { update(function (s) { s.settings.lang = l; }); }}
+            onCurrency={function (c) { update(function (s) { s.settings.currency = c; }); }}
             onBusiness={function (v) { update(function (s) { s.settings.businessName = v; }); }}
             onShowPrivacy={function () { setShowPrivacy(true); }}
             onShowCard={function () { setShowCard(true); }}
@@ -213,7 +366,7 @@ export default function App() {
             }}
             onExport={function () {
               const json = JSON.stringify(buildExport(state), null, 2);
-              const filename = 'silkyline-khata-backup-' + todayISO() + '.json';
+              const filename = 'hisab-khata-backup-' + todayISO() + '.json';
               // In the Android wrapper the bridge saves via the system file
               // picker (no storage permission needed). In a plain browser,
               // fall back to a normal blob download.
@@ -256,7 +409,7 @@ export default function App() {
 
       {!selected && !bcSelected && !showPrivacy && !showCard && (
         <nav className="bottomnav">
-          {['dashboard', 'khata', 'cashbook', 'wasooli', 'bc', 'settings'].map(function (tb) {
+          {['dashboard', 'members', 'draw', 'history'].map(function (tb) {
             return (
               <button key={tb} className={tab === tb ? 'navbtn active' : 'navbtn'} onClick={function () { setTab(tb); }}>
                 <span className="nav-ico">{navIcon(tb)}</span>
@@ -274,6 +427,9 @@ export default function App() {
 
 function navIcon(tb) {
   if (tb === 'dashboard') return '▦';
+  if (tb === 'members') return '👥';
+  if (tb === 'draw') return '🎡';
+  if (tb === 'history') return '📅';
   if (tb === 'khata') return '▤';
   if (tb === 'cashbook') return '₨';
   if (tb === 'wasooli') return '◷';
@@ -289,7 +445,7 @@ function PinLock({ lang, onUnlock, onForgot }) {
   return (
     <div className="pin-wrap">
       <div className="pin-card">
-        <div className="logo big">K</div>
+        <div className="logo big">H</div>
         <h2>{lang === 'ur' ? tr('appName') : APP_NAME}</h2>
         <p>{tr('enterPinTitle')}</p>
         <input
@@ -322,8 +478,10 @@ function PinLock({ lang, onUnlock, onForgot }) {
 }
 
 // ---------- DASHBOARD ----------
-function Dashboard({ lang, state, onOpenCustomer, onGoTab }) {
+function Dashboard({ lang, state, bc, onOpenCustomer, onGoTab }) {
   const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
   const d = dashboardTotals(state);
   const pending = state.customers
     .map(function (c) { return { c: c, bal: customerTotals(state.entries, c.id).balance }; })
@@ -336,29 +494,64 @@ function Dashboard({ lang, state, onOpenCustomer, onGoTab }) {
   }).slice(0, 5);
   const custById = {};
   state.customers.forEach(function (c) { custById[c.id] = c; });
+  // Active committee collection progress (current BC month).
+  const curMonth = bc ? bcCurrentMonth(bc) : null;
+  const paidCount = bc && curMonth ? bcPaidCount(bc, curMonth) : 0;
+  const totalMembers = bc ? bc.members.length : 0;
+  const pct = totalMembers > 0 ? Math.round((paidCount / totalMembers) * 100) : 0;
   return (
     <div>
       <div className="grid2">
         <div className="card stat teal">
           <div className="stat-label">{tr('totalUdhaar')}</div>
-          <div className="stat-value">{fmtPKR(d.totalUdhaar)}</div>
+          <div className="stat-value">{fmt(d.totalUdhaar)}</div>
           <div className="stat-sub">{tr('totalUdhaarSub')}</div>
         </div>
         <div className="card stat red">
           <div className="stat-label">{tr('totalDena')}</div>
-          <div className="stat-value">{fmtPKR(d.totalDena)}</div>
+          <div className="stat-value">{fmt(d.totalDena)}</div>
           <div className="stat-sub">{tr('totalDenaSub')}</div>
         </div>
         <div className="card stat green">
           <div className="stat-label">{tr('cashBalance')}</div>
-          <div className="stat-value">{fmtPKR(d.cashBalance)}</div>
+          <div className="stat-value">{fmt(d.cashBalance)}</div>
           <div className="stat-sub">{tr('cashBalanceSub')}</div>
         </div>
         <div className="card stat amber">
           <div className="stat-label">{tr('todayEntries')} ({d.todayCount})</div>
-          <div className="stat-value small">{fmtPKR(d.todayUdhaar)} / {fmtPKR(d.todayCash)}</div>
+          <div className="stat-value small">{fmt(d.todayUdhaar)} / {fmt(d.todayCash)}</div>
           <div className="stat-sub">{tr('todayUdhaar')} / {tr('todayCash')}</div>
         </div>
+      </div>
+
+      <div className="section-title">{tr('committeeSummary')}</div>
+      {bc ? (
+        <div className="card committee-card" onClick={function () { onGoTab('draw'); }}>
+          <div className="row-name big">{bc.name}</div>
+          <div className="row-sub">
+            {tr('members')}: {bc.members.length} / {bcDuration(bc)} · {tr('pot')}: {fmt(bcPot(bc))} · {tr('receivedBc')}: {bcWinners(bc).length}
+          </div>
+          <div className="progress-label">
+            {tr('collectionProgress')} — {monthLabel(curMonth, lang)}: {paidCount} / {totalMembers}
+          </div>
+          <div className="progress-track"><div className="progress-fill" style={{ width: pct + '%' }} /></div>
+          <div className="row-sub">{pct}% {tr('collectedThisMonth')}: {fmt(paidCount * num(bc.monthlyAmount))}</div>
+        </div>
+      ) : (
+        <div className="card muted">
+          {tr('noCommittee')}{' '}
+          <button className="linkbtn" style={{ marginTop: 0 }} onClick={function () { onGoTab('bc'); }}>{tr('newBc')}</button>
+        </div>
+      )}
+
+      <div className="section-title">{tr('quickActions')}</div>
+      <div className="qa-grid">
+        <button className="qa-btn" onClick={function () { onGoTab('khata'); }}><span className="qa-ico">＋</span>{tr('qaNewEntry')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('cashbook'); }}><span className="qa-ico">₨</span>{tr('qaCashbook')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('wasooli'); }}><span className="qa-ico">◷</span>{tr('qaWasooli')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('bc'); }}><span className="qa-ico">◉</span>{tr('qaCommittees')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico">⇩</span>{tr('qaBackup')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico">⚙</span>{tr('qaSettings')}</button>
       </div>
 
       <div className="section-title">{tr('topPending')}</div>
@@ -373,7 +566,7 @@ function Dashboard({ lang, state, onOpenCustomer, onGoTab }) {
                 <span className="row-name">{x.c.name}</span>
                 <span className="row-sub">{tr('owesYou')}</span>
               </span>
-              <span className="row-amt red">{fmtPKR(x.bal)}</span>
+              <span className="row-amt red">{fmt(x.bal)}</span>
             </button>
           );
         })
@@ -392,7 +585,7 @@ function Dashboard({ lang, state, onOpenCustomer, onGoTab }) {
                 <span className="row-sub">{fmtDate(e.date)} · {e.type === 'udhaar' ? tr('udhaarLabel') : tr('cashLabel')}</span>
               </span>
               <span className={e.type === 'udhaar' ? 'row-amt red' : 'row-amt green'}>
-                {e.type === 'udhaar' ? '+' : '−'}{fmtPKR(e.amount)}
+                {e.type === 'udhaar' ? '+' : '−'}{fmt(e.amount)}
               </span>
             </div>
           );
@@ -404,8 +597,10 @@ function Dashboard({ lang, state, onOpenCustomer, onGoTab }) {
 }
 
 // ---------- CUSTOMERS ----------
-function CustomersList({ lang, state, onOpen, onAdd }) {
+function CustomersList({ lang, state, onOpen, onAdd, onBack }) {
   const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -417,6 +612,7 @@ function CustomersList({ lang, state, onOpen, onAdd }) {
   });
   return (
     <div>
+      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
       <div className="card">
         <div className="section-title" style={{ marginTop: 0 }}>{tr('addCustomer')}</div>
         <input className="input" value={name} placeholder={tr('namePlaceholder')}
@@ -445,7 +641,7 @@ function CustomersList({ lang, state, onOpen, onAdd }) {
               <span className="row-sub">{c.phone || ''}</span>
             </span>
             <span className={'row-amt ' + (tot.balance > 0 ? 'red' : tot.balance < 0 ? 'amber' : 'green')}>
-              {tot.balance > 0 ? fmtPKR(tot.balance) : tot.balance < 0 ? fmtPKR(-tot.balance) : tr('settled')}
+              {tot.balance > 0 ? fmt(tot.balance) : tot.balance < 0 ? fmt(-tot.balance) : tr('settled')}
             </span>
           </button>
         );
@@ -457,6 +653,8 @@ function CustomersList({ lang, state, onOpen, onAdd }) {
 // ---------- CUSTOMER LEDGER ----------
 function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEntry, onDeleteCustomer }) {
   const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
   const [filter, setFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const tot = customerTotals(state.entries, customer.id);
@@ -488,16 +686,16 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
     allAsc.forEach(function (e) {
       if (e.type === 'udhaar') {
         const cat = e.category ? ' (' + categoryName(lang, e.category) + ')' : '';
-        const qr = e.qty ? ' ' + e.qty + ' x ' + fmtPKR(e.rate) : '';
-        lines.push(fmtDate(e.date) + ' | ' + e.item + cat + qr + ' = ' + fmtPKR(e.amount) + ' (' + tr('udhaarLabel') + ')');
+        const qr = e.qty ? ' ' + e.qty + ' x ' + fmt(e.rate) : '';
+        lines.push(fmtDate(e.date) + ' | ' + e.item + cat + qr + ' = ' + fmt(e.amount) + ' (' + tr('udhaarLabel') + ')');
       } else {
-        lines.push(fmtDate(e.date) + ' | ' + tr('cashReceivedLabel') + ' ' + fmtPKR(e.amount));
+        lines.push(fmtDate(e.date) + ' | ' + tr('cashReceivedLabel') + ' ' + fmt(e.amount));
       }
     });
     lines.push('------------------------');
-    lines.push(tr('totalUdhaar') + ': ' + fmtPKR(tot.udhaar));
-    lines.push(tr('totalCash') + ': ' + fmtPKR(tot.cash));
-    lines.push(tr('balanceRemaining') + ': ' + fmtPKR(tot.balance));
+    lines.push(tr('totalUdhaar') + ': ' + fmt(tot.udhaar));
+    lines.push(tr('totalCash') + ': ' + fmt(tot.cash));
+    lines.push(tr('balanceRemaining') + ': ' + fmt(tot.balance));
     return lines.join('\n');
   }
 
@@ -513,15 +711,15 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
           </div>
         </div>
         <div className="grid3">
-          <div className="mini-stat red"><div>{tr('totalUdhaar')}</div><b>{fmtPKR(tot.udhaar)}</b></div>
-          <div className="mini-stat green"><div>{tr('totalCash')}</div><b>{fmtPKR(tot.cash)}</b></div>
-          <div className="mini-stat teal"><div>{tr('balanceRemaining')}</div><b>{fmtPKR(tot.balance)}</b></div>
+          <div className="mini-stat red"><div>{tr('totalUdhaar')}</div><b>{fmt(tot.udhaar)}</b></div>
+          <div className="mini-stat green"><div>{tr('totalCash')}</div><b>{fmt(tot.cash)}</b></div>
+          <div className="mini-stat teal"><div>{tr('balanceRemaining')}</div><b>{fmt(tot.balance)}</b></div>
         </div>
         <div className="month-strip">
           <b>{tr('thisMonth')} ({monthLabel(thisMonthKey(now), lang)})</b>
-          <span>{tr('monthUdhaar')}: <b className="red">{fmtPKR(tm.udhaar)}</b></span>
-          <span>{tr('monthCash')}: <b className="green">{fmtPKR(tm.cash)}</b></span>
-          <span>{tr('balanceRemaining')}: <b>{fmtPKR(tot.balance)}</b></span>
+          <span>{tr('monthUdhaar')}: <b className="red">{fmt(tm.udhaar)}</b></span>
+          <span>{tr('monthCash')}: <b className="green">{fmt(tm.cash)}</b></span>
+          <span>{tr('balanceRemaining')}: <b>{fmt(tot.balance)}</b></span>
         </div>
         <div className="row-actions">
           <button className="btn primary" onClick={function () { openWa(statementText()); }}>
@@ -537,6 +735,7 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
       {showForm && (
         <EntryForm
           lang={lang}
+          cur={cur}
           onSave={function (draft) { onAddEntry(draft); setShowForm(false); }}
           onCancel={function () { setShowForm(false); }}
         />
@@ -572,7 +771,7 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
                   <div className="entry-item">{e.item}
                     {e.category && <span className="cat-chip">{categoryName(lang, e.category)}</span>}
                   </div>
-                  {e.qty ? <div className="entry-sub">{e.qty} × {fmtPKR(e.rate)} = {fmtPKR(e.amount)}</div> : null}
+                  {e.qty ? <div className="entry-sub">{e.qty} × {fmt(e.rate)} = {fmt(e.amount)}</div> : null}
                 </div>
               ) : (
                 <div className="entry-item">{tr('cashReceivedLabel')}</div>
@@ -580,9 +779,9 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
               {e.note && <div className="entry-sub">{e.note}</div>}
               <div className="entry-bottom">
                 <span className={e.type === 'udhaar' ? 'row-amt red' : 'row-amt green'}>
-                  {e.type === 'udhaar' ? '+' : '−'}{fmtPKR(e.amount)}
+                  {e.type === 'udhaar' ? '+' : '−'}{fmt(e.amount)}
                 </span>
-                <span className="row-sub">{tr('balanceRemaining')}: {fmtPKR(runBal[e.id] || 0)}</span>
+                <span className="row-sub">{tr('balanceRemaining')}: {fmt(runBal[e.id] || 0)}</span>
               </div>
             </div>
           );
@@ -593,8 +792,9 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
 }
 
 // ---------- ENTRY FORM (item-waala udhaar) ----------
-function EntryForm({ lang, onSave, onCancel }) {
+function EntryForm({ lang, cur, onSave, onCancel }) {
   const tr = function (k) { return t(lang, k); };
+  const fmt = function (n) { return fmtMoney(n, cur || 'PKR'); };
   const [type, setType] = useState('udhaar');
   const [category, setCategory] = useState('electronics');
   const [itemSel, setItemSel] = useState('');
@@ -670,7 +870,7 @@ function EntryForm({ lang, onSave, onCancel }) {
                 onChange={function (e) { setRate(e.target.value); }} />
             </div>
           </div>
-          <div className="total-box">{tr('total')}: <b>{fmtPKR(total)}</b></div>
+          <div className="total-box">{tr('total')}: <b>{fmt(total)}</b></div>
         </div>
       )}
 
@@ -707,8 +907,10 @@ function EntryForm({ lang, onSave, onCancel }) {
 }
 
 // ---------- CASHBOOK ----------
-function CashbookView({ lang, state, onAdd, onDelete }) {
+function CashbookView({ lang, state, onAdd, onDelete, onBack }) {
   const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
   const [type, setType] = useState('in');
   const [cat, setCat] = useState('sale');
   const [amount, setAmount] = useState('');
@@ -730,10 +932,11 @@ function CashbookView({ lang, state, onAdd, onDelete }) {
   }
   return (
     <div>
+      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
       <div className="grid3">
-        <div className="mini-stat green"><div>{tr('cashIn')}</div><b>{fmtPKR(tot.inTotal)}</b></div>
-        <div className="mini-stat red"><div>{tr('cashOut')}</div><b>{fmtPKR(tot.outTotal)}</b></div>
-        <div className="mini-stat teal"><div>{tr('cashBalance')}</div><b>{fmtPKR(tot.balance)}</b></div>
+        <div className="mini-stat green"><div>{tr('cashIn')}</div><b>{fmt(tot.inTotal)}</b></div>
+        <div className="mini-stat red"><div>{tr('cashOut')}</div><b>{fmt(tot.outTotal)}</b></div>
+        <div className="mini-stat teal"><div>{tr('cashBalance')}</div><b>{fmt(tot.balance)}</b></div>
       </div>
       <div className="card">
         <div className="section-title" style={{ marginTop: 0 }}>{tr('addCashEntry')}</div>
@@ -766,9 +969,9 @@ function CashbookView({ lang, state, onAdd, onDelete }) {
       </div>
       <div className="section-title">{tr('dailyTotals')} — {fmtDate(todayISO())}</div>
       <div className="grid3">
-        <div className="mini-stat green"><div>{tr('cashIn')}</div><b>{fmtPKR(tToday.inTotal)}</b></div>
-        <div className="mini-stat red"><div>{tr('cashOut')}</div><b>{fmtPKR(tToday.outTotal)}</b></div>
-        <div className="mini-stat teal"><div>{tr('cashBalance')}</div><b>{fmtPKR(tToday.balance)}</b></div>
+        <div className="mini-stat green"><div>{tr('cashIn')}</div><b>{fmt(tToday.inTotal)}</b></div>
+        <div className="mini-stat red"><div>{tr('cashOut')}</div><b>{fmt(tToday.outTotal)}</b></div>
+        <div className="mini-stat teal"><div>{tr('cashBalance')}</div><b>{fmt(tToday.balance)}</b></div>
       </div>
       {list.length === 0 ? (
         <div className="card muted">{tr('noCashEntries')}</div>
@@ -786,7 +989,7 @@ function CashbookView({ lang, state, onAdd, onDelete }) {
               <div className="entry-item">{catName(e.category)}{e.note ? ' — ' + e.note : ''}</div>
               <div className="entry-bottom">
                 <span className={e.type === 'in' ? 'row-amt green' : 'row-amt red'}>
-                  {e.type === 'in' ? '+' : '−'}{fmtPKR(e.amount)}
+                  {e.type === 'in' ? '+' : '−'}{fmt(e.amount)}
                 </span>
               </div>
             </div>
@@ -798,31 +1001,34 @@ function CashbookView({ lang, state, onAdd, onDelete }) {
 }
 
 // ---------- WASOOLI ----------
-function WasooliView({ lang, state, onOpen }) {
+function WasooliView({ lang, state, onOpen, onBack }) {
   const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
   const pending = state.customers
     .map(function (c) { return { c: c, tot: customerTotals(state.entries, c.id) }; })
     .filter(function (x) { return x.tot.balance > 0; })
     .sort(function (a, b) { return b.tot.balance - a.tot.balance; });
   return (
     <div>
+      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
       <div className="card muted">{tr('wasooliSub')}</div>
       {pending.length === 0 ? (
         <div className="card muted">{tr('allSettled')}</div>
       ) : (
         pending.map(function (x) {
           const msg = lang === 'ur'
-            ? 'Assalam o Alaikum ' + x.c.name + ', aap ke khate mein ' + fmtPKR(x.tot.balance) + ' baaqi hain. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName
-            : 'Assalam o Alaikum ' + x.c.name + ', your remaining balance is ' + fmtPKR(x.tot.balance) + '. Kindly pay soon. — ' + state.settings.businessName;
+            ? 'Assalam o Alaikum ' + x.c.name + ', aap ke khate mein ' + fmt(x.tot.balance) + ' baaqi hain. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName
+            : 'Assalam o Alaikum ' + x.c.name + ', your remaining balance is ' + fmt(x.tot.balance) + '. Kindly pay soon. — ' + state.settings.businessName;
           return (
             <div key={x.c.id} className="card entry-row">
               <div className="ledger-title" onClick={function () { onOpen(x.c.id); }}>
                 <span className="avatar">{x.c.name.slice(0, 1)}</span>
                 <div>
                   <div className="row-name">{x.c.name}</div>
-                  <div className="row-sub">{tr('totalUdhaar')}: {fmtPKR(x.tot.udhaar)} · {tr('totalCash')}: {fmtPKR(x.tot.cash)}</div>
+                  <div className="row-sub">{tr('totalUdhaar')}: {fmt(x.tot.udhaar)} · {tr('totalCash')}: {fmt(x.tot.cash)}</div>
                 </div>
-                <span className="row-amt red">{fmtPKR(x.tot.balance)}</span>
+                <span className="row-amt red">{fmt(x.tot.balance)}</span>
               </div>
               <button className="btn primary full" onClick={function () { openWa(msg); }}>
                 {tr('remind')} — {tr('shareViaWhatsApp')}
@@ -836,8 +1042,10 @@ function WasooliView({ lang, state, onOpen }) {
 }
 
 // ---------- BC / COMMITTEE ----------
-function BCView({ lang, state, onOpen, onCreate }) {
+function BCView({ lang, state, onOpen, onCreate, onBack }) {
   const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [count, setCount] = useState(10);
@@ -847,6 +1055,7 @@ function BCView({ lang, state, onOpen, onCreate }) {
   const list = state.committees || [];
   return (
     <div>
+      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
       <div className="card muted">{tr('bcSub')}</div>
       <div className="card">
         <div className="section-title" style={{ marginTop: 0 }}>{tr('newBc')}</div>
@@ -872,7 +1081,7 @@ function BCView({ lang, state, onOpen, onCreate }) {
         <input className="input" type="month" value={startMonth}
           onChange={function (e) { setStartMonth(e.target.value); }} />
         <div className="muted-text">
-          {tr('durationLabel')}: {customCount ? (num(customCount) || 0) : count} {tr('monthsUnit')} · {tr('pot')}: {fmtPKR((customCount ? num(customCount) : count) * num(amount))}
+          {tr('durationLabel')}: {customCount ? (num(customCount) || 0) : count} {tr('monthsUnit')} · {tr('pot')}: {fmt((customCount ? num(customCount) : count) * num(amount))}
         </div>
         {err && <div className="err">{err}</div>}
         <button className="btn primary full" onClick={function () {
@@ -898,10 +1107,10 @@ function BCView({ lang, state, onOpen, onCreate }) {
               <span className="row-main">
                 <span className="row-name">{b.name}</span>
                 <span className="row-sub">
-                  {tr('members')}: {b.members.length}{b.targetMembers ? ' / ' + b.targetMembers : ''} · {tr('pot')}: {fmtPKR(bcPot(b))} · {tr('monthsDone')}: {b.draws.length}
+                  {tr('members')}: {b.members.length} / {bcDuration(b)} · {tr('pot')}: {fmt(bcPot(b))} · {tr('monthsDone')}: {b.draws.length}
                 </span>
               </span>
-              <span className="row-amt">{fmtPKR(b.monthlyAmount)}<span className="row-sub"> /{lang === 'ur' ? 'ماہ' : 'mo'}</span></span>
+              <span className="row-amt">{fmt(b.monthlyAmount)}<span className="row-sub"> /{lang === 'ur' ? 'ماہ' : 'mo'}</span></span>
             </button>
           );
         })
@@ -910,8 +1119,9 @@ function BCView({ lang, state, onOpen, onCreate }) {
   );
 }
 
-function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
+function BCDetail({ lang, bc, cur, business, onBack, onUpdate, onToast }) {
   const tr = function (k) { return t(lang, k); };
+  const fmt = function (n) { return fmtMoney(n, cur || 'PKR'); };
   const [memberName, setMemberName] = useState('');
   const [memberPhone, setMemberPhone] = useState('');
   const [editId, setEditId] = useState(null);
@@ -953,9 +1163,9 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
           {cycle > 0 ? ' · ' + tr('cycleComplete') : ''}
         </div>
         <div className="grid3">
-          <div className="mini-stat"><div>{tr('members')}</div><b>{bc.members.length}{bc.targetMembers ? ' / ' + bc.targetMembers : ''}</b></div>
-          <div className="mini-stat"><div>{tr('monthlyAmount')}</div><b>{fmtPKR(bc.monthlyAmount)}</b></div>
-          <div className="mini-stat teal"><div>{tr('pot')}</div><b>{fmtPKR(bcPot(bc))}</b></div>
+          <div className="mini-stat"><div>{tr('members')}</div><b>{bc.members.length} / {bcDuration(bc)}</b></div>
+          <div className="mini-stat"><div>{tr('monthlyAmount')}</div><b>{fmt(bc.monthlyAmount)}</b></div>
+          <div className="mini-stat teal"><div>{tr('pot')}</div><b>{fmt(bcPot(bc))}</b></div>
         </div>
         <div className="grid3">
           <div className="mini-stat"><div>{tr('monthsDone')}</div><b>{bc.draws.length}</b></div>
@@ -969,12 +1179,12 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
         <div className="grid3">
           <div className="mini-stat"><div>{tr('members')}</div><b>{hisaab.members}</b></div>
           <div className="mini-stat green"><div>{tr('winnersSoFar')}</div><b>{hisaab.winners}</b></div>
-          <div className="mini-stat teal"><div>{tr('perPerson')}</div><b>{fmtPKR(hisaab.pot)}</b></div>
+          <div className="mini-stat teal"><div>{tr('perPerson')}</div><b>{fmt(hisaab.pot)}</b></div>
         </div>
         <div className="grid3" style={{ marginTop: 8 }}>
-          <div className="mini-stat green"><div>{tr('totalDistributed')}</div><b>{fmtPKR(hisaab.distributed)}</b></div>
+          <div className="mini-stat green"><div>{tr('totalDistributed')}</div><b>{fmt(hisaab.distributed)}</b></div>
           <div className="mini-stat"><div>{tr('remainingDraws')}</div><b>{hisaab.remainingDraws}</b></div>
-          <div className="mini-stat amber"><div>{tr('remainingBalance')}</div><b>{fmtPKR(hisaab.remainingBalance)}</b></div>
+          <div className="mini-stat amber"><div>{tr('remainingBalance')}</div><b>{fmt(hisaab.remainingBalance)}</b></div>
         </div>
       </div>
 
@@ -990,7 +1200,7 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
             onResult={recordDraw}
           />
           {nextMonth && (
-            <div className="muted-text">{tr('drawForMonth')}: <b>{monthLabel(nextMonth, lang)}</b> · {tr('pot')}: <b>{fmtPKR(bcPot(bc))}</b></div>
+            <div className="muted-text">{tr('drawForMonth')}: <b>{monthLabel(nextMonth, lang)}</b> · {tr('pot')}: <b>{fmt(bcPot(bc))}</b></div>
           )}
           {eligible.length === 0 && <div className="muted-text">{tr('noEligible')}</div>}
         </div>
@@ -998,7 +1208,12 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
       {lastDraw && lastWinner && (
         <div className="card winner-banner">
           {tr('winnerIs')}: <b>{lastWinner.name}</b> 🎉
-          <div className="winner-sub">{monthLabel(lastDraw.month, lang)} · {tr('pot')}: {fmtPKR(bcPot(bc))}</div>
+          <div className="winner-sub">{monthLabel(lastDraw.month, lang)} · {tr('pot')}: {fmt(bcPot(bc))}</div>
+          <div style={{ marginTop: 10 }}>
+            <button className="btn ghost small" onClick={function () {
+              openWa(winnerReceiptText(lang, { settings: { currency: cur, businessName: business } }, bc, lastWinner, lastDraw.month));
+            }}>{tr('shareWinner')}</button>
+          </div>
         </div>
       )}
 
@@ -1015,7 +1230,7 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
                 <span className="row-name">{w ? w.name : '?'}</span>
                 <span className="row-sub">{monthLabel(dr.month, lang)}</span>
               </span>
-              <span className="row-amt green">{fmtPKR(bcPot(bc))}</span>
+              <span className="row-amt green">{fmt(bcPot(bc))}</span>
             </div>
           );
         })
@@ -1109,7 +1324,7 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
         <div className="month-strip">
           <b>{monthLabel(shownMonth, lang)}</b>
           <span>{tr('winner')}: <b>{shownWinner ? shownWinner.name : '—'}</b></span>
-          <span>{tr('pot')}: <b>{fmtPKR(bcPot(bc))}</b></span>
+          <span>{tr('pot')}: <b>{fmt(bcPot(bc))}</b></span>
           <span>{tr('paidCount')}: <b>{bcPaidCount(bc, shownMonth)} / {bc.members.length}</b></span>
         </div>
         <div className="section-title" style={{ marginTop: 12 }}>{tr('paymentsFor')} — {monthLabel(shownMonth, lang)}</div>
@@ -1133,6 +1348,306 @@ function BCDetail({ lang, bc, onBack, onUpdate, onToast }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// ---------- COMMITTEE PICKER (shared by Members / Draw / History) ----------
+function CommitteePicker({ lang, state, bc, onPickBc, onGoBc }) {
+  const tr = function (k) { return t(lang, k); };
+  const list = state.committees || [];
+  if (list.length === 0) return null;
+  return (
+    <div>
+      <div className="section-title">{tr('selectCommittee')}</div>
+      <div className="filter-row">
+        {list.map(function (b) {
+          return (
+            <button key={b.id} className={bc && bc.id === b.id ? 'chip active' : 'chip'}
+              onClick={function () { onPickBc(b.id); }}>
+              {b.name}
+            </button>
+          );
+        })}
+        <button className="chip" onClick={onGoBc}>+ {tr('manageBc')}</button>
+      </div>
+    </div>
+  );
+}
+
+function NoCommittee({ lang, onGoBc }) {
+  const tr = function (k) { return t(lang, k); };
+  return (
+    <div className="card muted">
+      {tr('noCommittee')}{' '}
+      <button className="linkbtn" style={{ marginTop: 0 }} onClick={onGoBc}>{tr('newBc')}</button>
+    </div>
+  );
+}
+
+// ---------- MEMBERS TAB ----------
+function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
+  const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
+  const [editId, setEditId] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [memberErr, setMemberErr] = useState('');
+  if (!bc) {
+    return (
+      <div>
+        <div className="card muted">{tr('membersTabSub')}</div>
+        <NoCommittee lang={lang} onGoBc={onGoBc} />
+      </div>
+    );
+  }
+  const curMonth = bcCurrentMonth(bc);
+  function togglePayment(m) {
+    const paid = bcIsPaid(bc, curMonth, m.id);
+    onUpdate(function (b) {
+      if (paid) {
+        b.payments = b.payments.filter(function (p) { return !(p.month === curMonth && p.memberId === m.id); });
+      } else {
+        b.payments.push({ month: curMonth, memberId: m.id, paidAt: Date.now() });
+      }
+    });
+    if (!paid) onToast(tr('paid'));
+  }
+  return (
+    <div>
+      <div className="card muted">{tr('membersTabSub')}</div>
+      <CommitteePicker lang={lang} state={state} bc={bc} onPickBc={onPickBc} onGoBc={onGoBc} />
+      <div className="section-title">{bc.name} — {tr('members')}: {bc.members.length} / {bcDuration(bc)}</div>
+      {memberErr && <div className="err">{memberErr}</div>}
+      {bc.members.length === 0 ? (
+        <div className="card muted">{tr('noMembers')}</div>
+      ) : (
+        bc.members.map(function (m) {
+          const paid = bcIsPaid(bc, curMonth, m.id);
+          const wonMonth = bcWinMonth(bc, m.id);
+          if (editId === m.id) {
+            return (
+              <div key={m.id} className="card">
+                <input className="input" value={editName} placeholder={tr('memberName')}
+                  onChange={function (e) { setEditName(e.target.value); }} />
+                <input className="input" value={editPhone} placeholder={tr('phoneOptional')} inputMode="tel"
+                  onChange={function (e) { setEditPhone(e.target.value); }} />
+                <div className="row-actions">
+                  <button className="btn primary" onClick={function () {
+                    if (!editName.trim()) { setMemberErr(tr('nameRequired')); return; }
+                    onUpdate(function (b) { updateBcMember(b, m.id, { name: editName, phone: editPhone }); });
+                    setEditId(null); setMemberErr('');
+                    onToast(tr('memberUpdated'));
+                  }}>{tr('save')}</button>
+                  <button className="btn ghost" onClick={function () { setEditId(null); setMemberErr(''); }}>{tr('cancel')}</button>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <div key={m.id} className="card member-card">
+              <div className="member-top">
+                <span className="avatar">{m.name.slice(0, 1)}</span>
+                <div className="member-id">
+                  <div className="row-name">{m.name}</div>
+                  <div className="row-sub">{m.phone || ''}</div>
+                </div>
+              </div>
+              <div className="badge-row">
+                <button className={'badge-btn ' + (paid ? 'paid' : 'unpaid')} onClick={function () { togglePayment(m); }}>
+                  {tr('installment')} · {monthLabel(curMonth, lang)}: {paid ? '✓ ' + tr('paid') : tr('unpaid')}
+                </button>
+                <span className={'status-chip ' + (wonMonth ? 'ok' : 'wait')}>
+                  {tr('bcStatus')}: {wonMonth ? tr('bcReceived') + ' (' + monthLabel(wonMonth, lang) + ')' : tr('bcPending')}
+                </span>
+              </div>
+              <div className="row-actions">
+                {m.phone ? <a className="btn ghost small" href={'tel:' + m.phone}>📞 {tr('call')}</a> : null}
+                <button className="btn primary small" onClick={function () { openWa(installmentReminderText(lang, state, bc, m, curMonth)); }}>
+                  {tr('remind')}
+                </button>
+                {paid ? (
+                  <button className="btn ghost small" onClick={function () { openWa(paymentReceiptText(lang, state, bc, m, curMonth)); }}>
+                    {tr('shareReceipt')}
+                  </button>
+                ) : null}
+                <button className="btn ghost small" onClick={function () {
+                  setEditId(m.id); setEditName(m.name); setEditPhone(m.phone || ''); setMemberErr('');
+                }}>{tr('edit')}</button>
+                <button className="btn danger-ghost small" onClick={function () {
+                  if (!bcCanDeleteMember(bc, m.id)) { setMemberErr(tr('deleteBlocked')); return; }
+                  if (window.confirm(tr('deleteMember') + '\n' + tr('deleteMemberWarn'))) {
+                    onUpdate(function (b) { deleteBcMember(b, m.id); });
+                    setMemberErr('');
+                    onToast(tr('memberDeleted'));
+                  }
+                }}>{tr('delete')}</button>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+// ---------- WINNER POPUP (confetti + fanfare + WhatsApp winner card) ----------
+function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
+  const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
+  useEffect(function () { fireConfetti(); playFanfare(); }, []);
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={function (e) { e.stopPropagation(); }}>
+        <div className="winner-emoji">🎉</div>
+        <h2 className="modal-title">{tr('winnerCongrats')}</h2>
+        <div className="winner-name">{winner.name}</div>
+        <div className="muted-text">{bc.name} · {monthLabel(month, lang)}</div>
+        <div className="winner-amount">{fmt(bcPot(bc))}</div>
+        <div className="muted-text">{tr('amountReceived')}</div>
+        <button className="btn primary full" onClick={function () { openWa(winnerReceiptText(lang, state, bc, winner, month)); }}>
+          {tr('shareWinner')}
+        </button>
+        <button className="btn ghost full" onClick={onClose}>{tr('close')}</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- LUCKY DRAW TAB ----------
+function DrawTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
+  const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
+  const [popup, setPopup] = useState(null);
+  if (!bc) {
+    return (
+      <div>
+        <div className="card muted">{tr('drawTabSub')}</div>
+        <NoCommittee lang={lang} onGoBc={onGoBc} />
+      </div>
+    );
+  }
+  const nextMonth = bcNextDrawMonth(bc);
+  const eligible = bcEligible(bc);
+  // Persistent winner: derived from bc.draws, never from local state.
+  const lastDraw = bcLastDraw(bc);
+  const lastWinner = lastDraw ? bcMonthWinner(bc, lastDraw.month) : null;
+  function recordDraw(w) {
+    if (!nextMonth) return;
+    onUpdate(function (b) {
+      b.draws.push({ month: nextMonth, winnerId: w.id, cycle: bcCycle(b), drawnAt: Date.now() });
+    });
+    setPopup({ winner: w, month: nextMonth });
+    onToast(tr('drawSaved'));
+  }
+  return (
+    <div>
+      <div className="card muted">{tr('drawTabSub')}</div>
+      <CommitteePicker lang={lang} state={state} bc={bc} onPickBc={onPickBc} onGoBc={onGoBc} />
+      <div className="card ledger-head">
+        <div className="row-name big">{bc.name}</div>
+        <div className="row-sub">
+          {monthLabel(bc.startMonth, lang)} · {tr('durationLabel')}: {bcDuration(bc)} {tr('monthsUnit')}
+        </div>
+        <div className="grid3">
+          <div className="mini-stat"><div>{tr('members')}</div><b>{bc.members.length} / {bcDuration(bc)}</b></div>
+          <div className="mini-stat teal"><div>{tr('pot')}</div><b>{fmt(bcPot(bc))}</b></div>
+          <div className="mini-stat green"><div>{tr('receivedBc')}</div><b>{bcWinners(bc).length}</b></div>
+        </div>
+      </div>
+      {lastDraw && lastWinner && (
+        <div className="card winner-banner">
+          {tr('winnerIs')}: <b>{lastWinner.name}</b> 🎉
+          <div className="winner-sub">{monthLabel(lastDraw.month, lang)} · {tr('pot')}: {fmt(bcPot(bc))}</div>
+          <div style={{ marginTop: 10 }}>
+            <button className="btn ghost small" onClick={function () {
+              openWa(winnerReceiptText(lang, state, bc, lastWinner, lastDraw.month));
+            }}>{tr('shareWinner')}</button>
+          </div>
+        </div>
+      )}
+      <div className="section-title">{tr('spinWheel')}</div>
+      {bc.members.length < 2 ? (
+        <div className="card muted">{tr('needMembers')}</div>
+      ) : (
+        <div className="card wheel-card" style={{ textAlign: 'center' }}>
+          <Wheel
+            lang={lang}
+            members={eligible}
+            allCount={bc.members.length}
+            onResult={recordDraw}
+          />
+          {nextMonth && (
+            <div className="muted-text">{tr('drawForMonth')}: <b>{monthLabel(nextMonth, lang)}</b> · {tr('pot')}: <b>{fmt(bcPot(bc))}</b></div>
+          )}
+          {eligible.length === 0 && <div className="muted-text">{tr('noEligible')}</div>}
+        </div>
+      )}
+      {popup && (
+        <WinnerPopup
+          lang={lang}
+          state={state}
+          bc={bc}
+          winner={popup.winner}
+          month={popup.month}
+          onClose={function () { setPopup(null); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------- HISTORY TAB ----------
+function HistoryTab({ lang, state, bc, onPickBc, onGoBc }) {
+  const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const fmt = function (n) { return fmtMoney(n, cur); };
+  if (!bc) {
+    return (
+      <div>
+        <div className="card muted">{tr('historyTabSub')}</div>
+        <NoCommittee lang={lang} onGoBc={onGoBc} />
+      </div>
+    );
+  }
+  const sheet = bcBalanceSheet(bc);
+  const hisaab = bcHisaab(bc);
+  const months = bcMonths(bc);
+  return (
+    <div>
+      <div className="card muted">{tr('historyTabSub')}</div>
+      <CommitteePicker lang={lang} state={state} bc={bc} onPickBc={onPickBc} onGoBc={onGoBc} />
+      <div className="section-title">{bc.name} — {tr('balanceSheet')}</div>
+      <div className="card">
+        <div className="grid3">
+          <div className="mini-stat green"><div>{tr('totalCollected')}</div><b>{fmt(sheet.collected)}</b></div>
+          <div className="mini-stat"><div>{tr('totalDistributed')}</div><b>{fmt(sheet.distributed)}</b></div>
+          <div className="mini-stat teal"><div>{tr('cashInHand')}</div><b>{fmt(sheet.balance)}</b></div>
+        </div>
+        <div className="row-sub" style={{ marginTop: 8 }}>
+          {tr('monthsDone')}: {bc.draws.length} · {tr('remainingDraws')}: {hisaab.remainingDraws} · {tr('remainingBalance')}: {fmt(hisaab.remainingBalance)}
+        </div>
+      </div>
+      <div className="section-title">{tr('monthlyRecord')}</div>
+      {months.map(function (m) {
+        const w = bcMonthWinner(bc, m);
+        const paid = bcPaidCount(bc, m);
+        return (
+          <div key={m} className="rowcard">
+            <span className="avatar">{w ? w.name.slice(0, 1) : '–'}</span>
+            <span className="row-main">
+              <span className="row-name">{monthLabel(m, lang)}</span>
+              <span className="row-sub">
+                {tr('winner')}: {w ? w.name : '—'} · {tr('pot')}: {fmt(bcPot(bc))} · {tr('paidCount')}: {paid} / {bc.members.length}
+              </span>
+            </span>
+            <span className="row-amt green">{fmt(paid * num(bc.monthlyAmount))}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1181,7 +1696,7 @@ function Wheel({ lang, members, allCount, onResult }) {
     ? 'conic-gradient(' + members.map(function (m, i) {
         const a0 = i * seg;
         const a1 = (i + 1) * seg;
-        const col = i % 2 === 0 ? '#0F766E' : '#14B8A6';
+        const col = i % 2 === 0 ? '#0D5C46' : '#10B981';
         return col + ' ' + a0 + 'deg ' + a1 + 'deg';
       }).join(', ') + ')'
     : '#0F766E';
@@ -1226,7 +1741,7 @@ function Wheel({ lang, members, allCount, onResult }) {
 }
 
 // ---------- SETTINGS ----------
-function SettingsView({ lang, state, onLang, onBusiness, onShowPrivacy, onShowCard, onSetPin, onRemovePin, onExport, onImport }) {
+function SettingsView({ lang, state, onLang, onCurrency, onBusiness, onShowPrivacy, onShowCard, onSetPin, onRemovePin, onExport, onImport, onBack }) {
   const tr = function (k) { return t(lang, k); };
   const fileRef = useRef(null);
   const [pin1, setPin1] = useState('');
@@ -1236,12 +1751,23 @@ function SettingsView({ lang, state, onLang, onBusiness, onShowPrivacy, onShowCa
   const pinOn = !!(state.settings.pinEnabled && state.settings.pinHash);
   return (
     <div>
+      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
       <div className="card">
         <div className="section-title" style={{ marginTop: 0 }}>{tr('language')}</div>
         <div className="type-toggle">
           <button className={lang === 'ur' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('ur'); }}>{tr('urdu')}</button>
           <button className={lang === 'en' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('en'); }}>{tr('english')}</button>
         </div>
+        <label className="lbl">{tr('currency')}</label>
+        <div className="cat-row">
+          {['PKR', 'INR', 'BDT'].map(function (c) {
+            return (
+              <button key={c} className={((state.settings.currency || 'PKR') === c) ? 'chip active' : 'chip'}
+                onClick={function () { onCurrency(c); }}>{currencySymbol(c)} {c}</button>
+            );
+          })}
+        </div>
+        <p className="muted-text">{tr('currencySub')}</p>
         <label className="lbl">{tr('businessName')}</label>
         <input className="input" value={state.settings.businessName}
           onChange={function (e) { onBusiness(e.target.value); }} placeholder={tr('businessNamePlaceholder')} />
@@ -1324,7 +1850,7 @@ function SettingsView({ lang, state, onLang, onBusiness, onShowPrivacy, onShowCa
         <div className="section-title" style={{ marginTop: 0 }}>{tr('about')}</div>
         <p className="muted-text">{tr('aboutText')}</p>
         <p className="muted-text">{tr('contactEmail')}: silkylineai@gmail.com</p>
-        <p className="muted-text">Version 1.0.0</p>
+        <p className="muted-text">Version 2.0.0</p>
       </div>
     </div>
   );
@@ -1339,7 +1865,7 @@ function PrivacyView({ lang, onClose }) {
       <h2>{tr('privacyPolicy')}</h2>
       {lang === 'ur' ? (
         <div className="privacy-text">
-          <p><b>سلکی لائن کھاتہ — پرائیویسی پالیسی</b></p>
+          <p><b>حساب کھاتہ — پرائیویسی پالیسی</b></p>
           <p>آخری اپ ڈیٹ: 4 دسمبر 2026</p>
           <p>یہ ایپ آپ کا کوئی ڈیٹا جمع نہیں کرتی۔ آپ کے گاہک، انٹریاں، کیش بک، کمیٹی اور سیٹنگ صرف آپ کے فون میں محفوظ ہوتی ہیں (localStorage)۔ کوئی سرور نہیں، کوئی اکاؤنٹ نہیں، کوئی اشتہار نہیں، کوئی ٹریکنگ نہیں۔</p>
           <p>واٹس ایپ شیئر: جب آپ "واٹس ایپ پر بھیجیں" دباتے ہیں تو صرف آپ کا لکھا ہوا حساب واٹس ایپ کو بھیجا جاتا ہے — آپ خود واٹس ایپ میں رابطہ منتخب کرتے ہیں۔ ایپ آپ کے رابطوں تک رسائی نہیں مانگتی۔</p>
@@ -1349,7 +1875,7 @@ function PrivacyView({ lang, onClose }) {
         </div>
       ) : (
         <div className="privacy-text">
-          <p><b>Silkyline Khata — Privacy Policy</b></p>
+          <p><b>Hisab Khata — Privacy Policy</b></p>
           <p>Last updated: December 4, 2026</p>
           <p>This app collects no data. Your customers, entries, cashbook, committee data and settings are stored only on your phone (localStorage). No server, no account, no ads, no tracking.</p>
           <p>WhatsApp share: when you tap "Share on WhatsApp", only the text you wrote is passed to WhatsApp — you choose the contact in WhatsApp yourself. The app never asks for access to your contacts.</p>
@@ -1369,7 +1895,7 @@ function VisitingCard({ lang, business, onClose }) {
     <div className="card">
       <button className="btn ghost" onClick={onClose}>← {tr('back')}</button>
       <div className="vcard">
-        <div className="vcard-logo">K</div>
+        <div className="vcard-logo">H</div>
         <div className="vcard-name">{business}</div>
         <div className="vcard-sub">{lang === 'ur' ? tr('appName') : APP_NAME}</div>
         <div className="vcard-line">✉ silkylineai@gmail.com</div>
