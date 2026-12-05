@@ -279,6 +279,9 @@ function installmentReminderText(lang, state, bc, member, month) {
   if (lang === 'ur') {
     return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName;
   }
+  if (lang === 'ro') {
+    return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName;
+  }
   return 'Assalam o Alaikum ' + member.name + ', your ' + monthLabel(month, lang) + ' installment of ' + fmtMoney(bc.monthlyAmount, cur) + ' for ' + bc.name + ' is pending. Kindly pay soon. — ' + state.settings.businessName;
 }
 
@@ -298,7 +301,7 @@ export default function App() {
   const tr = function (key) { return t(lang, key); };
 
   useEffect(function () {
-    document.documentElement.lang = lang === 'ur' ? 'ur' : 'en';
+    document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
   }, [lang]);
 
@@ -373,10 +376,11 @@ export default function App() {
             <div className="brand-sub">{tr('tagline')}</div>
           </div>
         </div>
-        <button className="lang-toggle" onClick={function () { setLang(lang === 'ur' ? 'en' : 'ur'); }} aria-label={lang === 'ur' ? 'Switch to English' : 'اردو میں بدلیں'}>
-          <Ico kind="globe" />
-          <span>{lang === 'ur' ? 'EN' : 'اردو'}</span>
-        </button>
+        <div className="lang-toggle" role="group" aria-label={tr('language')}>
+          <button className={lang === 'ur' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('ur'); }} aria-label="Urdu">اردو</button>
+          <button className={lang === 'ro' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('ro'); }} aria-label="Roman Urdu">Roman</button>
+          <button className={lang === 'en' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('en'); }} aria-label="English">EN</button>
+        </div>
       </header>
 
       <main className="main">
@@ -1193,7 +1197,9 @@ function WasooliView({ lang, state, onOpen, onBack }) {
         pending.map(function (x) {
           const msg = lang === 'ur'
             ? 'Assalam o Alaikum ' + x.c.name + ', aap ke khate mein ' + fmt(x.tot.balance) + ' baaqi hain. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName
-            : 'Assalam o Alaikum ' + x.c.name + ', your remaining balance is ' + fmt(x.tot.balance) + '. Kindly pay soon. — ' + state.settings.businessName;
+            : lang === 'ro'
+              ? 'Assalam o Alaikum ' + x.c.name + ', aap ke khate mein ' + fmt(x.tot.balance) + ' baaqi hain. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName
+              : 'Assalam o Alaikum ' + x.c.name + ', your remaining balance is ' + fmt(x.tot.balance) + '. Kindly pay soon. — ' + state.settings.businessName;
           return (
             <div key={x.c.id} className="card entry-row">
               <div className="ledger-title" onClick={function () { onOpen(x.c.id); }}>
@@ -1284,7 +1290,7 @@ function BCView({ lang, state, onOpen, onCreate, onBack }) {
                   {tr('members')}: {b.members.length} / {bcDuration(b)} · {tr('pot')}: {fmt(bcPot(b))} · {tr('monthsDone')}: {b.draws.length}
                 </span>
               </span>
-              <span className="row-amt">{fmt(b.monthlyAmount)}<span className="row-sub"> /{lang === 'ur' ? 'ماہ' : 'mo'}</span></span>
+              <span className="row-amt">{fmt(b.monthlyAmount)}<span className="row-sub"> /{lang === 'ur' ? 'ماہ' : lang === 'ro' ? 'mahina' : 'mo'}</span></span>
             </button>
           );
         })
@@ -1961,7 +1967,7 @@ function Wheel({ lang, members, allCount, onResult }) {
               >{label}</span>
             );
           })}
-          <span className="wheel-hub">{lang === 'ur' ? 'BC' : 'Draw'}</span>
+          <span className="wheel-hub">{lang === 'en' ? 'Draw' : 'BC'}</span>
         </div>
       </div>
       <div className="muted-text">
@@ -1990,6 +1996,7 @@ function SettingsView({ lang, state, onLang, onCurrency, onBusiness, onShowPriva
         <div className="section-title" style={{ marginTop: 0 }}>{tr('language')}</div>
         <div className="type-toggle">
           <button className={lang === 'ur' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('ur'); }}>{tr('urdu')}</button>
+          <button className={lang === 'ro' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('ro'); }}>{tr('roman')}</button>
           <button className={lang === 'en' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('en'); }}>{tr('english')}</button>
         </div>
         <label className="lbl">{tr('currency')}</label>

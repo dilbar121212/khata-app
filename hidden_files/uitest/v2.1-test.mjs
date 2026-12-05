@@ -2,7 +2,8 @@
 // Verifies the reskin without touching logic: header gradient class + glass
 // language toggle, 4 stat icon badges, 6 pastel QA tiles with SVG icons,
 // SVG bottom-nav icons, emerald dashed BC empty state with primary CTA,
-// and the EN/Urdu toggle flipping dir + labels in both directions.
+// and the 3-way language toggle (اردو / Roman / EN) flipping dir + labels.
+// v2.1.2: header toggle is a 3-segment pill, not a 2-way cycle button.
 // Run: npx vite preview --port 8795 (from khata-app/) then
 //       node hidden_files/uitest/v2.1-test.mjs
 import { JSDOM } from 'jsdom';
@@ -44,8 +45,10 @@ async function loadDom(seedJson) {
 
   const toggle = doc.querySelector('.lang-toggle');
   assert(!!toggle, 'header language toggle pill exists');
-  assert(toggle.textContent.trim() === 'EN', 'toggle shows EN while in Urdu mode');
-  assert(toggle.querySelector('svg'), 'toggle has a globe SVG icon');
+  const segs = Array.from(toggle.querySelectorAll('.lang-seg'));
+  assert(segs.length === 3, 'toggle has 3 segments (got ' + segs.length + ')');
+  assert(segs.map((s) => s.textContent.trim()).join('|') === 'اردو|Roman|EN', 'segments read اردو / Roman / EN');
+  assert(segs[0].classList.contains('active'), 'اردو segment is active in Urdu mode');
   assert(!doc.querySelector('.biz-name'), 'redundant business-name pill is gone from header');
   assert(doc.querySelector('.topbar .logo') && doc.querySelector('.brand-name'), 'H logo badge + title kept');
 
@@ -77,30 +80,45 @@ async function loadDom(seedJson) {
   assert(!!cta, 'empty state has a primary CTA button (not a text link)');
   assert(cta && cta.textContent.includes('نئی بی سی بنائیں'), 'CTA reads "+ نئی بی سی بنائیں" in Urdu');
 
-  // ---------- 2. Toggle to English ----------
-  toggle.click();
+  // ---------- 2. Toggle to Roman Urdu ----------
+  const segRoman = Array.from(toggle.querySelectorAll('.lang-seg')).find((s) => s.textContent.trim() === 'Roman');
+  assert(!!segRoman, 'Roman segment exists');
+  segRoman.click();
   await sleep(400);
-  assert(doc.documentElement.dir === 'ltr', 'dir flips to ltr after toggle');
-  assert(doc.documentElement.lang === 'en', 'lang flips to en after toggle');
+  assert(doc.documentElement.dir === 'ltr', 'dir flips to ltr in Roman mode');
+  assert(doc.documentElement.lang === 'ro', 'lang flips to ro after Roman segment');
+  assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('Nayi BC Banayein'), 'CTA reads "+ Nayi BC Banayein" in Roman mode');
+  assert(doc.querySelector('.stat-value'), 'stat values still render in Roman mode');
+
+  // ---------- 3. Toggle to English ----------
   const toggleEn = doc.querySelector('.lang-toggle');
-  assert(toggleEn.textContent.trim() === 'اردو', 'toggle shows اردو while in English mode');
+  const segEn = Array.from(toggleEn.querySelectorAll('.lang-seg')).find((s) => s.textContent.trim() === 'EN');
+  assert(!!segEn, 'EN segment exists');
+  segEn.click();
+  await sleep(400);
+  assert(doc.documentElement.dir === 'ltr', 'dir stays ltr in English mode');
+  assert(doc.documentElement.lang === 'en', 'lang flips to en after EN segment');
   assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('Create New Committee'), 'CTA reads "+ Create New Committee" in English');
   assert(doc.querySelector('.stat-value'), 'stat values still render in English mode');
 
-  // ---------- 3. Toggle back to Urdu ----------
-  toggleEn.click();
+  // ---------- 4. Toggle back to Urdu ----------
+  const toggleUr = doc.querySelector('.lang-toggle');
+  const segUr = Array.from(toggleUr.querySelectorAll('.lang-seg')).find((s) => s.textContent.trim() === 'اردو');
+  assert(!!segUr, 'اردو segment exists');
+  segUr.click();
   await sleep(400);
   assert(doc.documentElement.dir === 'rtl', 'dir flips back to rtl');
+  assert(doc.documentElement.lang === 'ur', 'lang flips back to ur');
   assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('نئی بی سی بنائیں'), 'CTA back to Urdu');
 
-  // ---------- 4. Empty-state CTA opens the create-BC flow ----------
+  // ---------- 5. Empty-state CTA opens the create-BC flow ----------
   doc.querySelector('.empty-bc .btn.primary').click();
   await sleep(400);
   assert(doc.body.textContent.includes('بی سی') || doc.body.textContent.includes('BC'), 'CTA opens the BC create view');
   dom.window.close();
 }
 
-// ---------- 5. Seeded committee: dashboard renders, no empty state ----------
+// ---------- 6. Seeded committee: dashboard renders, no empty state ----------
 {
   const s = emptyState();
   s.settings.lang = 'en';

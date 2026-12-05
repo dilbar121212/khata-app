@@ -36,7 +36,8 @@ function assertClean(text, where) {
 // ---------- Part A: every English string value in i18n.js ----------
 {
   const src = fs.readFileSync('/home/hatch/workspace/khata-app/src/i18n.js', 'utf-8');
-  const en = src.split('  en: {')[1];
+  // v2.1.2: the ro block now follows en — stop at the block's closing brace.
+  const en = src.split('  en: {')[1].split(/\n  \},/)[0];
   const values = Array.from(en.matchAll(/:\s*'((?:[^'\\]|\\.)*)'/g)).map((m) => m[1]);
   assert(values.length > 150, 'en block parsed (' + values.length + ' string values)');
   const bad = [];

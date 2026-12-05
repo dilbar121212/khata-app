@@ -34,17 +34,23 @@ input, select { font-family: inherit; font-size: 16px; }
   box-shadow: 0 2px 12px rgba(6, 95, 70, 0.35);
 }
 /* Header language toggle: glassmorphism pill — same switch behaviour as the
-   Settings language buttons, just restyled for the header. */
+   Settings language buttons, just restyled for the header. v2.1.2: three
+   segments (اردو / Roman / EN) — compact so the pill still fits on mobile. */
 .lang-toggle {
-  display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: center; gap: 2px;
   background: rgba(255, 255, 255, 0.15);
   border: 1px solid rgba(255, 255, 255, 0.35);
-  color: #fff; border-radius: 20px; padding: 7px 12px;
-  font-size: 14px; font-weight: 700; flex-shrink: 0;
+  color: #fff; border-radius: 20px; padding: 3px;
+  flex-shrink: 0;
   backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
 }
-.lang-toggle:active { background: rgba(255, 255, 255, 0.28); }
-.lang-toggle svg { width: 16px; height: 16px; flex-shrink: 0; }
+.lang-seg {
+  background: transparent; border: 0; color: #fff;
+  border-radius: 16px; padding: 5px 9px;
+  font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+}
+.lang-seg:active { background: rgba(255, 255, 255, 0.28); }
+.lang-seg.active { background: #fff; color: #065F46; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .logo {
   width: 42px; height: 42px; border-radius: 12px; background: #fff; color: #0D5C46;
