@@ -24,7 +24,7 @@ React 19 + Vite. `npm install && npm run build` → `dist/` (base `./`, works on
 
 ## Android
 
-Wrapper in `../khata-app-android` (manual aapt2/d8 build, same pattern as Loungeo/Ramzan). Signed with the shared Silkyline Studio release keystore. Package `com.silkyline.khata` (unchanged — updates keep working), versionCode 4, versionName 2.0.0, targetSdk 34.
+Wrapper in `../khata-app-android` (manual aapt2/d8 build, same pattern as Loungeo/Ramzan). Signed with the shared Silkyline Studio release keystore. Package `com.silkyline.khata` (unchanged — updates keep working), versionCode 6, versionName 2.1.0, targetSdk 34.
 
 ## Privacy
 

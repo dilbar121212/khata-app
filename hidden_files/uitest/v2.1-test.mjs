@@ -1,0 +1,122 @@
+// Hisab Khata v2.1.0 — jsdom visual-reskin smoke checks.
+// Verifies the reskin without touching logic: header gradient class + glass
+// language toggle, 4 stat icon badges, 6 pastel QA tiles with SVG icons,
+// SVG bottom-nav icons, emerald dashed BC empty state with primary CTA,
+// and the EN/Urdu toggle flipping dir + labels in both directions.
+// Run: npx vite preview --port 8795 (from khata-app/) then
+//       node hidden_files/uitest/v2.1-test.mjs
+import { JSDOM } from 'jsdom';
+import { emptyState, STORAGE_KEY } from '/home/hatch/workspace/khata-app/src/store.js';
+
+const URL = 'http://localhost:8795/index.html';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let failures = 0;
+function assert(cond, msg) {
+  if (!cond) { failures++; console.error('FAIL: ' + msg); return; }
+  console.log('ok - ' + msg);
+}
+
+async function loadDom(seedJson) {
+  const errors = [];
+  const dom = await JSDOM.fromURL(URL, {
+    runScripts: 'dangerously',
+    resources: 'usable',
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      window.addEventListener('error', (e) => errors.push(String(e.message || e.error)));
+      if (seedJson) window.localStorage.setItem(STORAGE_KEY, seedJson);
+    },
+  });
+  await new Promise((resolve) => { dom.window.addEventListener('load', resolve); setTimeout(resolve, 8000); });
+  await sleep(800);
+  return { dom, errors };
+}
+
+// ---------- 1. Fresh install, Urdu default ----------
+{
+  const { dom, errors } = await loadDom(null);
+  const doc = dom.window.document;
+  assert(doc.getElementById('root') && doc.getElementById('root').children.length > 0, 'app mounts (Urdu default)');
+  assert(errors.length === 0, 'no JS errors on load (got: ' + errors.join('; ') + ')');
+  assert(doc.documentElement.dir === 'rtl', 'dir=rtl in Urdu mode');
+  assert(doc.documentElement.lang === 'ur', 'lang=ur in Urdu mode');
+
+  const toggle = doc.querySelector('.lang-toggle');
+  assert(!!toggle, 'header language toggle pill exists');
+  assert(toggle.textContent.trim() === 'EN', 'toggle shows EN while in Urdu mode');
+  assert(toggle.querySelector('svg'), 'toggle has a globe SVG icon');
+  assert(!doc.querySelector('.biz-name'), 'redundant business-name pill is gone from header');
+  assert(doc.querySelector('.topbar .logo') && doc.querySelector('.brand-name'), 'H logo badge + title kept');
+
+  const badges = Array.from(doc.querySelectorAll('.stat-badge'));
+  assert(badges.length === 4, '4 stat icon badges (got ' + badges.length + ')');
+  assert(badges.every((b) => b.querySelector('svg')), 'every stat badge holds an SVG');
+  assert(doc.querySelectorAll('.stat-badge.green').length === 1, 'Udhaar badge is green tint');
+  assert(doc.querySelectorAll('.stat-badge.red').length === 1, 'Dena badge is red tint');
+  assert(doc.querySelectorAll('.stat-badge.teal').length === 1, 'Cash badge is teal tint');
+  assert(doc.querySelectorAll('.stat-badge.amber').length === 1, 'Today badge is amber tint');
+  assert(doc.querySelector('.stat-value.red'), 'Dena amount is red');
+  assert(doc.querySelector('.stat-value.teal'), 'Cash amount is emerald');
+
+  const qaTiles = Array.from(doc.querySelectorAll('.qa-ico'));
+  assert(qaTiles.length === 6, '6 quick-action icon tiles (got ' + qaTiles.length + ')');
+  assert(qaTiles.every((t) => t.querySelector('svg')), 'every QA tile holds an SVG (no emoji)');
+  ['green', 'blue', 'orange', 'purple', 'cyan', 'slate'].forEach((c) => {
+    assert(doc.querySelectorAll('.qa-ico.' + c).length === 1, 'QA tile colour present: ' + c);
+  });
+  assert(!Array.from(doc.querySelectorAll('.qa-btn')).some((b) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(b.textContent)), 'no emoji left in quick actions');
+
+  const navSvgs = Array.from(doc.querySelectorAll('.nav-ico svg'));
+  assert(navSvgs.length === 4, '4 bottom-nav SVG icons (got ' + navSvgs.length + ')');
+  assert(doc.querySelector('.navbtn.active'), 'an active nav tab is highlighted');
+
+  const emptyBc = doc.querySelector('.empty-bc');
+  assert(!!emptyBc, 'BC empty state is the new emerald dashed card');
+  const cta = emptyBc && emptyBc.querySelector('.btn.primary');
+  assert(!!cta, 'empty state has a primary CTA button (not a text link)');
+  assert(cta && cta.textContent.includes('نئی بی سی بنائیں'), 'CTA reads "+ نئی بی سی بنائیں" in Urdu');
+
+  // ---------- 2. Toggle to English ----------
+  toggle.click();
+  await sleep(400);
+  assert(doc.documentElement.dir === 'ltr', 'dir flips to ltr after toggle');
+  assert(doc.documentElement.lang === 'en', 'lang flips to en after toggle');
+  const toggleEn = doc.querySelector('.lang-toggle');
+  assert(toggleEn.textContent.trim() === 'اردو', 'toggle shows اردو while in English mode');
+  assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('Create New BC'), 'CTA reads "+ Create New BC" in English');
+  assert(doc.querySelector('.stat-value'), 'stat values still render in English mode');
+
+  // ---------- 3. Toggle back to Urdu ----------
+  toggleEn.click();
+  await sleep(400);
+  assert(doc.documentElement.dir === 'rtl', 'dir flips back to rtl');
+  assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('نئی بی سی بنائیں'), 'CTA back to Urdu');
+
+  // ---------- 4. Empty-state CTA opens the create-BC flow ----------
+  doc.querySelector('.empty-bc .btn.primary').click();
+  await sleep(400);
+  assert(doc.body.textContent.includes('بی سی') || doc.body.textContent.includes('BC'), 'CTA opens the BC create view');
+  dom.window.close();
+}
+
+// ---------- 5. Seeded committee: dashboard renders, no empty state ----------
+{
+  const s = emptyState();
+  s.settings.lang = 'en';
+  const { buildCommittee } = await import('/home/hatch/workspace/khata-app/src/store.js');
+  const bc = buildCommittee({ name: 'Test BC', monthlyAmount: '15000', targetMembers: 10, startMonth: '2026-12' });
+  bc.members = [{ id: 'm1', name: 'Ali', phone: '', joinedAt: 1 }];
+  s.committees = [bc];
+  const { dom, errors } = await loadDom(JSON.stringify(s));
+  const doc = dom.window.document;
+  assert(doc.getElementById('root').children.length > 0, 'app mounts with a committee');
+  assert(errors.length === 0, 'no JS errors with seeded committee');
+  assert(!doc.querySelector('.empty-bc'), 'no empty state when a BC exists');
+  assert(doc.querySelector('.committee-card'), 'committee summary card renders');
+  assert(doc.querySelectorAll('.stat-badge').length === 4, 'stat badges render with a committee');
+  dom.window.close();
+}
+
+if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
+console.log('All v2.1.0 reskin smoke checks passed.');

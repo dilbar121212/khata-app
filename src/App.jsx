@@ -13,6 +13,159 @@ import {
 } from './store.js';
 import { categoryName, t } from './i18n.js';
 
+// ---- Inline SVG icons (Feather/Lucide style, stroke-based, no dependency) ----
+// Every icon is a stroke SVG coloured by currentColor, so the pastel tiles,
+// nav pills and buttons theme them with plain CSS. No new npm dependency.
+// Sizes come from CSS (.qa-ico svg, .nav-ico svg, .stat-badge svg, .btn svg).
+const ICON_PATHS = {
+  grid: (
+    <g>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </g>
+  ),
+  users: (
+    <g>
+      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </g>
+  ),
+  target: (
+    <g>
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="6" />
+      <circle cx="12" cy="12" r="2" />
+    </g>
+  ),
+  calendar: (
+    <g>
+      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </g>
+  ),
+  clock: (
+    <g>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </g>
+  ),
+  filePlus: (
+    <g>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="12" y1="18" x2="12" y2="12" />
+      <line x1="9" y1="15" x2="15" y2="15" />
+    </g>
+  ),
+  book: (
+    <g>
+      <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+      <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+    </g>
+  ),
+  banknote: (
+    <g>
+      <rect width="20" height="12" x="2" y="6" rx="2" ry="2" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M6 12h.01M18 12h.01" />
+    </g>
+  ),
+  layers: (
+    <g>
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 17 12 22 22 17" />
+      <polyline points="2 12 12 17 22 12" />
+    </g>
+  ),
+  database: (
+    <g>
+      <ellipse cx="12" cy="5" rx="9" ry="3" />
+      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+    </g>
+  ),
+  settings: (
+    <g>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </g>
+  ),
+  globe: (
+    <g>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="2" y1="12" x2="22" y2="12" />
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+    </g>
+  ),
+  trendUp: (
+    <g>
+      <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+      <polyline points="17 6 23 6 23 12" />
+    </g>
+  ),
+  trendDown: (
+    <g>
+      <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
+      <polyline points="17 18 23 18 23 12" />
+    </g>
+  ),
+  wallet: (
+    <g>
+      <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
+      <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
+      <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+    </g>
+  ),
+  receipt: (
+    <g>
+      <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" />
+      <line x1="8" y1="7" x2="16" y2="7" />
+      <line x1="8" y1="11" x2="16" y2="11" />
+    </g>
+  ),
+  phone: (
+    <g>
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+    </g>
+  ),
+  mail: (
+    <g>
+      <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+      <polyline points="22,6 12,13 2,6" />
+    </g>
+  ),
+  trophy: (
+    <g>
+      <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+      <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+      <path d="M4 22h16" />
+      <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+      <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+      <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+    </g>
+  ),
+  rotate: (
+    <g>
+      <polyline points="23 4 23 10 17 10" />
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+    </g>
+  ),
+};
+function Ico({ kind }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICON_PATHS[kind] || null}
+    </svg>
+  );
+}
+
 const ls = typeof window !== 'undefined' ? window.localStorage : null;
 
 function waLink(text) {
@@ -167,6 +320,12 @@ export default function App() {
     });
   }
 
+  // Language switch — same behaviour as the Settings language buttons;
+  // the header pill and Settings both call this one handler.
+  function setLang(l) {
+    update(function (s) { s.settings.lang = l; });
+  }
+
   // Committee picked for the Members / Lucky Draw / History tabs
   // (first committee by default; picker chips switch it).
   const committees = state.committees || [];
@@ -214,7 +373,10 @@ export default function App() {
             <div className="brand-sub">{tr('tagline')}</div>
           </div>
         </div>
-        <div className="biz-name">{state.settings.businessName}</div>
+        <button className="lang-toggle" onClick={function () { setLang(lang === 'ur' ? 'en' : 'ur'); }} aria-label={lang === 'ur' ? 'Switch to English' : 'اردو میں بدلیں'}>
+          <Ico kind="globe" />
+          <span>{lang === 'ur' ? 'EN' : 'اردو'}</span>
+        </button>
       </header>
 
       <main className="main">
@@ -347,7 +509,7 @@ export default function App() {
             lang={lang}
             state={state}
             onBack={function () { setTab('dashboard'); }}
-            onLang={function (l) { update(function (s) { s.settings.lang = l; }); }}
+            onLang={setLang}
             onCurrency={function (c) { update(function (s) { s.settings.currency = c; }); }}
             onBusiness={function (v) { update(function (s) { s.settings.businessName = v; }); }}
             onShowPrivacy={function () { setShowPrivacy(true); }}
@@ -426,15 +588,15 @@ export default function App() {
 }
 
 function navIcon(tb) {
-  if (tb === 'dashboard') return '▦';
-  if (tb === 'members') return '👥';
-  if (tb === 'draw') return '🎡';
-  if (tb === 'history') return '📅';
-  if (tb === 'khata') return '▤';
-  if (tb === 'cashbook') return '₨';
-  if (tb === 'wasooli') return '◷';
-  if (tb === 'bc') return '◉';
-  return '⚙';
+  if (tb === 'dashboard') return <Ico kind="grid" />;
+  if (tb === 'members') return <Ico kind="users" />;
+  if (tb === 'draw') return <Ico kind="target" />;
+  if (tb === 'history') return <Ico kind="calendar" />;
+  if (tb === 'khata') return <Ico kind="filePlus" />;
+  if (tb === 'cashbook') return <Ico kind="book" />;
+  if (tb === 'wasooli') return <Ico kind="banknote" />;
+  if (tb === 'bc') return <Ico kind="layers" />;
+  return <Ico kind="settings" />;
 }
 
 // ---------- PIN LOCK ----------
@@ -502,23 +664,35 @@ function Dashboard({ lang, state, bc, onOpenCustomer, onGoTab }) {
   return (
     <div>
       <div className="grid2">
-        <div className="card stat teal">
-          <div className="stat-label">{tr('totalUdhaar')}</div>
+        <div className="card stat">
+          <div className="stat-top">
+            <div className="stat-label">{tr('totalUdhaar')}</div>
+            <span className="stat-badge green"><Ico kind="trendUp" /></span>
+          </div>
           <div className="stat-value">{fmt(d.totalUdhaar)}</div>
           <div className="stat-sub">{tr('totalUdhaarSub')}</div>
         </div>
-        <div className="card stat red">
-          <div className="stat-label">{tr('totalDena')}</div>
-          <div className="stat-value">{fmt(d.totalDena)}</div>
+        <div className="card stat">
+          <div className="stat-top">
+            <div className="stat-label">{tr('totalDena')}</div>
+            <span className="stat-badge red"><Ico kind="trendDown" /></span>
+          </div>
+          <div className="stat-value red">{fmt(d.totalDena)}</div>
           <div className="stat-sub">{tr('totalDenaSub')}</div>
         </div>
-        <div className="card stat green">
-          <div className="stat-label">{tr('cashBalance')}</div>
-          <div className="stat-value">{fmt(d.cashBalance)}</div>
+        <div className="card stat">
+          <div className="stat-top">
+            <div className="stat-label">{tr('cashBalance')}</div>
+            <span className="stat-badge teal"><Ico kind="wallet" /></span>
+          </div>
+          <div className="stat-value teal">{fmt(d.cashBalance)}</div>
           <div className="stat-sub">{tr('cashBalanceSub')}</div>
         </div>
-        <div className="card stat amber">
-          <div className="stat-label">{tr('todayEntries')} ({d.todayCount})</div>
+        <div className="card stat">
+          <div className="stat-top">
+            <div className="stat-label">{tr('todayEntries')} ({d.todayCount})</div>
+            <span className="stat-badge amber"><Ico kind="clock" /></span>
+          </div>
           <div className="stat-value small">{fmt(d.todayUdhaar)} / {fmt(d.todayCash)}</div>
           <div className="stat-sub">{tr('todayUdhaar')} / {tr('todayCash')}</div>
         </div>
@@ -538,20 +712,20 @@ function Dashboard({ lang, state, bc, onOpenCustomer, onGoTab }) {
           <div className="row-sub">{pct}% {tr('collectedThisMonth')}: {fmt(paidCount * num(bc.monthlyAmount))}</div>
         </div>
       ) : (
-        <div className="card muted">
-          {tr('noCommittee')}{' '}
-          <button className="linkbtn" style={{ marginTop: 0 }} onClick={function () { onGoTab('bc'); }}>{tr('newBc')}</button>
+        <div className="card empty-bc">
+          <div className="empty-bc-text">{tr('noCommittee')}</div>
+          <button className="btn primary" onClick={function () { onGoTab('bc'); }}>+ {tr('newBc')}</button>
         </div>
       )}
 
       <div className="section-title">{tr('quickActions')}</div>
       <div className="qa-grid">
-        <button className="qa-btn" onClick={function () { onGoTab('khata'); }}><span className="qa-ico">＋</span>{tr('qaNewEntry')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('cashbook'); }}><span className="qa-ico">₨</span>{tr('qaCashbook')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('wasooli'); }}><span className="qa-ico">◷</span>{tr('qaWasooli')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('bc'); }}><span className="qa-ico">◉</span>{tr('qaCommittees')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico">⇩</span>{tr('qaBackup')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico">⚙</span>{tr('qaSettings')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('khata'); }}><span className="qa-ico green"><Ico kind="filePlus" /></span>{tr('qaNewEntry')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('cashbook'); }}><span className="qa-ico blue"><Ico kind="book" /></span>{tr('qaCashbook')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('wasooli'); }}><span className="qa-ico orange"><Ico kind="banknote" /></span>{tr('qaWasooli')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('bc'); }}><span className="qa-ico purple"><Ico kind="layers" /></span>{tr('qaCommittees')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico cyan"><Ico kind="database" /></span>{tr('qaBackup')}</button>
+        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico slate"><Ico kind="settings" /></span>{tr('qaSettings')}</button>
       </div>
 
       <div className="section-title">{tr('topPending')}</div>
@@ -1103,7 +1277,7 @@ function BCView({ lang, state, onOpen, onCreate, onBack }) {
         list.map(function (b) {
           return (
             <button key={b.id} className="rowcard" onClick={function () { onOpen(b.id); }}>
-              <span className="avatar">◉</span>
+              <span className="avatar bc-avatar-ico"><Ico kind="target" /></span>
               <span className="row-main">
                 <span className="row-name">{b.name}</span>
                 <span className="row-sub">
@@ -1207,7 +1381,7 @@ function BCDetail({ lang, bc, cur, business, onBack, onUpdate, onToast }) {
       )}
       {lastDraw && lastWinner && (
         <div className="card winner-banner">
-          {tr('winnerIs')}: <b>{lastWinner.name}</b> 🎉
+          {tr('winnerIs')}: <b>{lastWinner.name}</b> <span className="inline-ico" style={{ marginInlineEnd: 0, marginInlineStart: 4 }}><Ico kind="trophy" /></span>
           <div className="winner-sub">{monthLabel(lastDraw.month, lang)} · {tr('pot')}: {fmt(bcPot(bc))}</div>
           <div style={{ marginTop: 10 }}>
             <button className="btn ghost small" onClick={function () {
@@ -1464,7 +1638,7 @@ function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
                 </span>
               </div>
               <div className="row-actions">
-                {m.phone ? <a className="btn ghost small" href={'tel:' + m.phone}>📞 {tr('call')}</a> : null}
+                {m.phone ? <a className="btn ghost small" href={'tel:' + m.phone}><Ico kind="phone" /> {tr('call')}</a> : null}
                 <button className="btn primary small" onClick={function () { openWa(installmentReminderText(lang, state, bc, m, curMonth)); }}>
                   {tr('remind')}
                 </button>
@@ -1475,7 +1649,7 @@ function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
                 ) : null}
                 {paid ? (
                   <button className="btn ghost small" onClick={function () { setReceiptFor(m); }}>
-                    🧾 {tr('viewReceipt')}
+                    <Ico kind="receipt" /> {tr('viewReceipt')}
                   </button>
                 ) : null}
                 <button className="btn ghost small" onClick={function () {
@@ -1516,7 +1690,7 @@ function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-card" onClick={function (e) { e.stopPropagation(); }}>
-        <div className="winner-emoji">🎉</div>
+        <div className="winner-emoji"><Ico kind="trophy" /></div>
         <h2 className="modal-title">{tr('winnerCongrats')}</h2>
         <div className="winner-name">{winner.name}</div>
         <div className="muted-text">{bc.name} · {monthLabel(month, lang)}</div>
@@ -1526,7 +1700,7 @@ function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
           {tr('shareWinner')}
         </button>
         <button className="btn ghost full" onClick={function () { setShowReceipt(true); }}>
-          🧾 {tr('viewReceipt')}
+          <Ico kind="receipt" /> {tr('viewReceipt')}
         </button>
         <button className="btn ghost full" onClick={onClose}>{tr('close')}</button>
       </div>
@@ -1620,7 +1794,7 @@ function DrawTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
       </div>
       {lastDraw && lastWinner && (
         <div className="card winner-banner">
-          {tr('winnerIs')}: <b>{lastWinner.name}</b> 🎉
+          {tr('winnerIs')}: <b>{lastWinner.name}</b> <span className="inline-ico" style={{ marginInlineEnd: 0, marginInlineStart: 4 }}><Ico kind="trophy" /></span>
           <div className="winner-sub">{monthLabel(lastDraw.month, lang)} · {tr('pot')}: {fmt(bcPot(bc))}</div>
           <div style={{ marginTop: 10 }}>
             <button className="btn ghost small" onClick={function () {
@@ -1794,7 +1968,7 @@ function Wheel({ lang, members, allCount, onResult }) {
         {tr('members')}: {n} / {allCount} · {tr('spinWheel')}
       </div>
       <button className="btn primary full" disabled={spinning || n < 2} onClick={spin}>
-        {spinning ? tr('spinning') : '🎡 ' + tr('spin')}
+        {spinning ? tr('spinning') : (<span><Ico kind="rotate" /> {tr('spin')}</span>)}
       </button>
     </div>
   );
@@ -1958,7 +2132,7 @@ function VisitingCard({ lang, business, onClose }) {
         <div className="vcard-logo">H</div>
         <div className="vcard-name">{business}</div>
         <div className="vcard-sub">{lang === 'ur' ? tr('appName') : APP_NAME}</div>
-        <div className="vcard-line">✉ silkylineai@gmail.com</div>
+        <div className="vcard-line"><span className="inline-ico"><Ico kind="mail" /></span>silkylineai@gmail.com</div>
         <div className="vcard-line">{tr('tagline')}</div>
       </div>
     </div>
