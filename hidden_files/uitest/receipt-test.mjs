@@ -120,7 +120,7 @@ const wCard = doc.querySelector('.receipt-print-card');
 assert(wCard, 'winner receipt card present');
 assert(wCard.textContent.includes(winnerName), 'winner receipt shows winner ' + winnerName);
 assert(wCard.textContent.includes('₹ 45,000'), 'winner receipt shows pot ₹ 45,000 (3 members x 15,000)');
-assert(wCard.textContent.includes('BC Received'), 'winner receipt shows Status: BC Received');
+assert(wCard.textContent.includes('Committee Received'), 'winner receipt shows Status: Committee Received');
 assert(wCard.textContent.includes('Test BC'), 'winner receipt shows committee Test BC');
 
 console.log('\nAll jsdom v2.0.1 receipt checks passed.');

@@ -11,7 +11,7 @@ import {
   newId, num, pinMatches, receiptWhatsAppText, saveState, thisMonthKey,
   todayISO, updateBcMember, validateCommittee, validateEntry, validateImport,
 } from './store.js';
-import { categoryName, t } from './i18n.js';
+import { categoryName, presetItemName, t } from './i18n.js';
 
 // ---- Inline SVG icons (Feather/Lucide style, stroke-based, no dependency) ----
 // Every icon is a stroke SVG coloured by currentColor, so the pastel tiles,
@@ -755,7 +755,7 @@ function Dashboard({ lang, state, bc, onOpenCustomer, onGoTab }) {
           return (
             <div key={e.id} className="rowcard" onClick={c ? function () { onOpenCustomer(c.id); } : undefined}>
               <span className="row-main">
-                <span className="row-name">{c ? c.name : '—'}{e.type === 'udhaar' && e.item ? ' — ' + e.item : ''}</span>
+                <span className="row-name">{c ? c.name : '—'}{e.type === 'udhaar' && e.item ? ' — ' + presetItemName(lang, e.item) : ''}</span>
                 <span className="row-sub">{fmtDate(e.date)} · {e.type === 'udhaar' ? tr('udhaarLabel') : tr('cashLabel')}</span>
               </span>
               <span className={e.type === 'udhaar' ? 'row-amt red' : 'row-amt green'}>
@@ -861,7 +861,7 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
       if (e.type === 'udhaar') {
         const cat = e.category ? ' (' + categoryName(lang, e.category) + ')' : '';
         const qr = e.qty ? ' ' + e.qty + ' x ' + fmt(e.rate) : '';
-        lines.push(fmtDate(e.date) + ' | ' + e.item + cat + qr + ' = ' + fmt(e.amount) + ' (' + tr('udhaarLabel') + ')');
+        lines.push(fmtDate(e.date) + ' | ' + presetItemName(lang, e.item) + cat + qr + ' = ' + fmt(e.amount) + ' (' + tr('udhaarLabel') + ')');
       } else {
         lines.push(fmtDate(e.date) + ' | ' + tr('cashReceivedLabel') + ' ' + fmt(e.amount));
       }
@@ -942,7 +942,7 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
               </div>
               {e.type === 'udhaar' ? (
                 <div>
-                  <div className="entry-item">{e.item}
+                  <div className="entry-item">{presetItemName(lang, e.item)}
                     {e.category && <span className="cat-chip">{categoryName(lang, e.category)}</span>}
                   </div>
                   {e.qty ? <div className="entry-sub">{e.qty} × {fmt(e.rate)} = {fmt(e.amount)}</div> : null}
@@ -1022,7 +1022,7 @@ function EntryForm({ lang, cur, onSave, onCancel }) {
               <select className="input" value={itemSel}
                 onChange={function (e) { setItemSel(e.target.value); setItemCustom(''); }}>
                 <option value="">{tr('selectItem')}</option>
-                {presets.map(function (p) { return <option key={p} value={p}>{p}</option>; })}
+                {presets.map(function (p) { return <option key={p} value={p}>{presetItemName(lang, p)}</option>; })}
                 <option value={OTHER_ITEM}>{tr('other')}</option>
               </select>
               {itemSel === OTHER_ITEM && (
@@ -1961,7 +1961,7 @@ function Wheel({ lang, members, allCount, onResult }) {
               >{label}</span>
             );
           })}
-          <span className="wheel-hub">BC</span>
+          <span className="wheel-hub">{lang === 'ur' ? 'BC' : 'Draw'}</span>
         </div>
       </div>
       <div className="muted-text">

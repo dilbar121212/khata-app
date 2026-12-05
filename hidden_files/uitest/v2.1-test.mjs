@@ -84,7 +84,7 @@ async function loadDom(seedJson) {
   assert(doc.documentElement.lang === 'en', 'lang flips to en after toggle');
   const toggleEn = doc.querySelector('.lang-toggle');
   assert(toggleEn.textContent.trim() === 'اردو', 'toggle shows اردو while in English mode');
-  assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('Create New BC'), 'CTA reads "+ Create New BC" in English');
+  assert(doc.querySelector('.empty-bc .btn.primary').textContent.includes('Create New Committee'), 'CTA reads "+ Create New Committee" in English');
   assert(doc.querySelector('.stat-value'), 'stat values still render in English mode');
 
   // ---------- 3. Toggle back to Urdu ----------
