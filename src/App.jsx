@@ -26,7 +26,14 @@ import {
 } from './firebase.js';
 
 export const APP_URL = 'https://dilbar121212.github.io/khata-app/';
-export const APP_VERSION = '3.0.0';
+export const APP_VERSION = '3.0.1';
+
+// Fixed support contacts (Ahmed, 2026-12-05): the WhatsApp Helpline
+// ALWAYS reaches Silkyline support on this number — never the business
+// phone — so customers outside Pakistan can reach support too. The
+// business phone field stays for visiting cards / business info only.
+export const SUPPORT_WHATSAPP = '923456434988';
+export const SUPPORT_EMAIL = 'silkylineai@gmail.com';
 
 // ---- Inline SVG icons (Feather/Lucide style, stroke-based, no dependency) ----
 const ICON_PATHS = {
@@ -1828,14 +1835,10 @@ function ProfileView({ lang, state, onLang, onCurrency, onSetPin, onRemovePin,
     reader.readAsText(file);
   }
 
+  // WhatsApp Helpline: always the fixed Silkyline support number
+  // (SUPPORT_WHATSAPP) — never the business phone, no prompt.
   function helpline() {
-    const phone = (b.phone || '').replace(/[^0-9]/g, '');
-    if (!phone) {
-      onToast(tr('addPhoneFirst'));
-      setOpenAcc('business');
-      return;
-    }
-    window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(tr('helplineMsg') || 'Assalam o Alaikum'), '_blank');
+    window.open('https://wa.me/' + SUPPORT_WHATSAPP + '?text=' + encodeURIComponent(tr('helplineMsg') || 'Assalam o Alaikum'), '_blank');
   }
 
   const deleted = (state.deletedItems || []);
@@ -2041,6 +2044,9 @@ function ProfileView({ lang, state, onLang, onCurrency, onSetPin, onRemovePin,
       <button className="helpline-btn" onClick={helpline}>
         <span className="wa-ico">✆</span> {tr('whatsappHelpline')}
       </button>
+      <a className="support-email-btn" href={'mailto:' + SUPPORT_EMAIL}>
+        <span className="mail-ico">✉</span> {tr('emailSupport')}: {SUPPORT_EMAIL}
+      </a>
 
       <div className="section-title">{tr('followUs')}</div>
       <div className="social-row">

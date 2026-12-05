@@ -1,4 +1,4 @@
-// Hisab Khata v3.0.0 — full redesign smoke checks (jsdom + vite preview).
+// Hisab Khata v3.0.1 — full redesign smoke checks (jsdom + vite preview).
 // Covers: first-launch welcome (local create + skip), dashboard (summary
 // cards, BC strip, customer list, search/filter/sort, sticky add), Hub
 // drawer (open/close + all 8 tools), Profile (header card, shortcuts,
@@ -274,8 +274,17 @@ const expectedC2 = customerTotals(v212state.entries, 'c2').balance;
   assert(doc.querySelector('.profile-card'), 'Profile header card renders');
   assert(doc.body.textContent.includes('آف لائن لوکل پروفائل'), 'local profile badge shows');
   assert(doc.querySelectorAll('.shortcut').length === 3, '3 profile shortcuts');
-  assert(doc.body.textContent.includes('ایپ ورژن 3.0.0'), 'version footer reads 3.0.0');
+  assert(doc.body.textContent.includes('ایپ ورژن 3.0.1'), 'version footer reads 3.0.1');
   assert(doc.querySelector('.helpline-btn'), 'WhatsApp Helpline button present');
+  // Support contacts (v3.0.1): fixed WhatsApp number + support email.
+  const mailto = doc.querySelector('a[href^="mailto:"]');
+  assert(!!mailto && mailto.getAttribute('href') === 'mailto:silkylineai@gmail.com', 'support email mailto link present');
+  assert(doc.body.textContent.includes('silkylineai@gmail.com'), 'support email address shown');
+  const opened = [];
+  dom.window.open = function (url) { opened.push(url); };
+  doc.querySelector('.helpline-btn').click();
+  await sleep(300);
+  assert(opened.length === 1 && opened[0].startsWith('https://wa.me/923456434988'), 'Helpline opens fixed support wa.me number');
   assert(doc.querySelectorAll('.social-btn').length === 3, '3 social links');
   // Accordions: Business Info + App Settings + Deleted Items + Backup.
   const accHeads = Array.from(doc.querySelectorAll('.acc-head')).map((b) => b.textContent);
@@ -380,4 +389,4 @@ const expectedC2 = customerTotals(v212state.entries, 'c2').balance;
 }
 
 if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
-console.log('All v3.0.0 smoke checks passed.');
+console.log('All v3.0.1 smoke checks passed.');

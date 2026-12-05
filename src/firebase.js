@@ -9,9 +9,9 @@
 // identifier by design (restricted by Firebase console settings) and is
 // meant to ship in the app — it is NOT a secret.
 //
-// ONE SETUP STEP STILL NEEDED (in the Firebase console):
-//   Authentication -> Settings -> Authorized domains -> ADD
-//   dilbar121212.github.io (the live website). Without it, Google sign-in
+// ONE SETUP STEP — DONE 2026-12-05 (verified in the Firebase console):
+//   Authentication -> Settings -> Authorized domains -> dilbar121212.github.io
+//   was ADDED (listed as a Custom domain). Without it, Google sign-in
 //   on the website fails. (firebaseapp.com + localhost are authorized
 //   by default.)
 //

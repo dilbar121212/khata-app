@@ -201,7 +201,7 @@ await sleep(400);
 doc = dom.window.document;
 assertClean(doc.body.textContent, 'Profile view (English)');
 assert(doc.body.textContent.includes('Offline Local Profile'), 'profile shows local badge');
-assert(doc.body.textContent.includes('App version 3.0.0'), 'profile shows version 3.0.0');
+assert(doc.body.textContent.includes('App version 3.0.1'), 'profile shows version 3.0.1');
 
 dom.window.close();
 if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
