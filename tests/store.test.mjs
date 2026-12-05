@@ -2,14 +2,15 @@
 // Plain node:assert, no test framework needed.
 import assert from 'node:assert/strict';
 import {
-  CATEGORIES, addMonths, bcBalanceSheet, bcCanAddMember, bcCanDeleteMember,
+  CATEGORIES, activeBusiness, addMonths, applyGoogleUser, bcBalanceSheet, bcCanAddMember, bcCanDeleteMember,
   bcCurrentMonth, bcCycle, bcDuration, bcEligible, bcHasPaidAny, bcHasReceived,
   bcHisaab, bcIsPaid, bcLastDraw, bcMonths, bcMonthWinner, bcNextDrawMonth,
   bcPaidCount, bcPot, bcWinMonth, bcWinners, buildCommittee, buildEntry,
-  buildExport, buildReceiptData, cashbookTotals, customerEntries, customerMonthTotals,
-  customerTotals, dashboardTotals, deleteBcMember, emptyState, fmtDate, fmtMoney,
+  buildExport, buildReceiptData, cashbookTotals, createBusiness, customerEntries, customerMonthTotals,
+  customerTotals, dashboardTotals, deleteBcMember, emptyState, ensureProfiles, fmtDate, fmtMoney,
   fmtPKR, hashPin, lastMonthKey, loadState, monthKey, monthLabel, pinMatches,
-  receiptWhatsAppText, saveState, thisMonthKey, updateBcMember, validateCommittee, validateEntry,
+  purgeDeleted, receiptWhatsAppText, restoreDeleted, saveState, signOutToLocal, softDeleteCashbook,
+  softDeleteCustomer, softDeleteEntry, STORAGE_KEY, switchBusiness, thisMonthKey, updateBcMember, updateBusinessInfo, validateCommittee, validateEntry,
   validateImport,
 } from '../src/store.js';
 
@@ -385,3 +386,106 @@ check('receipt WhatsApp text: Ahmed exact format with selected currency', () => 
 });
 
 console.log('\nAll ' + pass + ' store tests passed.');
+
+// ---------- v3.0.0: business profiles, auth user, soft-delete ----------
+check('v3 legacy migration: v2.1.2 store gains profile + user, data intact', () => {
+  const legacy = {
+    version: 1,
+    customers: [{ id: 'c1', name: 'Ali', phone: '0300', createdAt: 1 }],
+    entries: [buildEntry({ type: 'udhaar', category: 'kirana', item: 'Chawal', qty: '2', rate: '500', date: '2026-12-05', note: '' }, 'c1')],
+    cashbook: [{ id: 'k1', date: '2026-12-05', type: 'in', category: 'sale', amount: 5000, note: '', createdAt: 1 }],
+    committees: [],
+    settings: { lang: 'ur', businessName: 'Ahmed Store', pinHash: null, pinEnabled: false, currency: 'PKR' },
+  };
+  const st = memStorage();
+  st.setItem(STORAGE_KEY, JSON.stringify(legacy));
+  const s = loadState(st);
+  assert.equal(s.settings.welcomed, true);
+  assert.equal(s.settings.businesses.length, 1);
+  assert.equal(activeBusiness(s).name, 'Ahmed Store');
+  assert.equal(s.customers.length, 1);
+  assert.equal(customerTotals(s.entries, 'c1').balance, 1000);
+  assert.equal(s.settings.user.authMode, 'local');
+  assert.equal(s.settings.user.userName, '');
+});
+
+check('v3 fresh install: welcome not done, empty default business', () => {
+  const st = memStorage();
+  st.setItem(STORAGE_KEY, JSON.stringify({
+    version: 1, customers: [], entries: [], cashbook: [], committees: [],
+    settings: { lang: 'ur', businessName: 'Hisab Khata', pinHash: null, pinEnabled: false, currency: 'PKR' },
+  }));
+  const s = loadState(st);
+  assert.equal(s.settings.welcomed, false);
+  assert.equal(activeBusiness(s).name, '');
+});
+
+check('v3 business switching partitions data with zero loss', () => {
+  const s = emptyState();
+  ensureProfiles(s);
+  s.customers = [{ id: 'c1', name: 'Ali', phone: '', createdAt: 1 }];
+  s.entries = [buildEntry({ type: 'udhaar', category: 'kirana', item: 'Chawal', qty: '1', rate: '100', date: '2026-12-05', note: '' }, 'c1')];
+  const p2 = createBusiness(s, { name: 'Second Shop' });
+  assert.equal(s.customers.length, 0);
+  assert.equal(activeBusiness(s).name, 'Second Shop');
+  assert.equal(s.settings.businessName, 'Second Shop');
+  assert.equal(switchBusiness(s, 'default'), true);
+  assert.equal(s.customers.length, 1);
+  assert.equal(customerTotals(s.entries, 'c1').balance, 100);
+  assert.equal(switchBusiness(s, 'nope'), false);
+});
+
+check('v3 updateBusinessInfo syncs settings.businessName', () => {
+  const s = emptyState();
+  ensureProfiles(s);
+  assert.equal(updateBusinessInfo(s, { name: 'My Shop', owner: 'Rashid', phone: '0300' }), true);
+  assert.equal(activeBusiness(s).name, 'My Shop');
+  assert.equal(activeBusiness(s).owner, 'Rashid');
+  assert.equal(s.settings.businessName, 'My Shop');
+});
+
+check('v3 soft-delete + restore: entry, customer with entries, cashbook', () => {
+  const s = emptyState();
+  ensureProfiles(s);
+  s.customers = [{ id: 'c1', name: 'Ali', phone: '', createdAt: 1 }];
+  const e1 = buildEntry({ type: 'udhaar', category: 'general', item: 'Loan', qty: '1', rate: '500', date: '2026-12-05', note: '' }, 'c1');
+  const e2 = buildEntry({ type: 'cash', amount: '200', date: '2026-12-05', note: '' }, 'c1');
+  s.entries = [e1, e2];
+  s.cashbook = [{ id: 'k1', date: '2026-12-05', type: 'in', category: 'sale', amount: 700, note: '', createdAt: 1 }];
+  assert.equal(softDeleteEntry(s, e1.id), true);
+  assert.equal(s.entries.length, 1);
+  assert.equal(s.deletedItems.length, 1);
+  assert.equal(restoreDeleted(s, s.deletedItems[0].id), true);
+  assert.equal(s.entries.length, 2);
+  assert.equal(softDeleteCashbook(s, 'k1'), true);
+  assert.equal(s.cashbook.length, 0);
+  assert.equal(softDeleteCustomer(s, 'c1'), true);
+  assert.equal(s.customers.length, 0);
+  assert.equal(s.entries.length, 0);
+  assert.equal(restoreDeleted(s, s.deletedItems.find((d) => d.kind === 'customer').id), true);
+  assert.equal(s.customers.length, 1);
+  assert.equal(s.entries.length, 2);
+  const delId = s.deletedItems[0].id;
+  assert.equal(purgeDeleted(s, delId), true);
+  assert.equal(purgeDeleted(s, delId), false);
+});
+
+check('v3 Google apply + sign-out keeps ledger data and local name', () => {
+  const s = emptyState();
+  ensureProfiles(s);
+  s.settings.user.userName = 'Rashid';
+  s.customers = [{ id: 'c1', name: 'Ali', phone: '', createdAt: 1 }];
+  applyGoogleUser(s, { uid: 'u1', displayName: 'Rashid Aslam', email: 'r@gmail.com', photoURL: 'http://x/p.jpg' }, false);
+  assert.equal(s.settings.user.authMode, 'google');
+  assert.equal(s.settings.user.userName, 'Rashid');
+  assert.equal(s.settings.user.googleEmail, 'r@gmail.com');
+  applyGoogleUser(s, { uid: 'u1', displayName: 'Rashid Aslam', email: 'r@gmail.com', photoURL: 'http://x/p.jpg' }, true);
+  assert.equal(s.settings.user.userName, 'Rashid Aslam');
+  signOutToLocal(s);
+  assert.equal(s.settings.user.authMode, 'local');
+  assert.equal(s.settings.user.googleEmail, '');
+  assert.equal(s.settings.user.userName, 'Rashid Aslam');
+  assert.equal(s.customers.length, 1);
+});
+
+console.log('\nAll ' + pass + ' store tests passed (incl. v3 additions).');

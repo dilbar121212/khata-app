@@ -106,18 +106,38 @@ export function num(v) {
 // ---- State shape ----
 // {
 //   version: 1,
-//   customers: [{ id, name, phone, createdAt }],
-//   entries: [{ id, customerId, date, type: 'udhaar'|'cash',
-//                category: 'electronics'|'kirana'|'general'|null,
-//                item: string, qty: number, rate: number,
-//                amount: number, note: string, createdAt }],
-//   cashbook: [{ id, date, type: 'in'|'out', category, amount, note, createdAt }],
-//   committees: [{ id, name, monthlyAmount, startMonth: 'YYYY-MM', createdAt,
-//                  members: [{ id, name, phone, joinedAt }],
-//                  draws: [{ month: 'YYYY-MM', winnerId, cycle, drawnAt }],
-//                  payments: [{ month: 'YYYY-MM', memberId, paidAt }] }],
-//   settings: { lang: 'ur'|'en', businessName, pinHash, pinEnabled }
+//   customers: [{ id, name, phone, createdAt }],   // ACTIVE business only
+//   entries: [...],                                // (working copy — see below)
+//   cashbook: [...],
+//   committees: [...],
+//   deletedItems: [{ id, kind: 'entry'|'customer'|'cashbook',
+//                    data: <record or {customer, entries}>, deletedAt }],
+//   settings: {
+//     lang: 'ur'|'en'|'ro', businessName, pinHash, pinEnabled, currency,
+//     welcomed: boolean,            // first-launch welcome choice done?
+//     user: {                       // the PERSON (auth identity)
+//       authMode: 'local'|'google', userName, googleEmail, googlePhotoUrl,
+//       googleUid, avatarBase64     // local picture, canvas-compressed ≤256px
+//     },
+//     businesses: [                 // business profiles (multi-business)
+//       { id, name, owner, phone, address, type,
+//         data: { customers, entries, cashbook, committees, deletedItems } }
+//     ],
+//     activeBusinessId
+//   }
 // }
+// MULTI-BUSINESS: the top-level customers/entries/cashbook/committees arrays
+// are always the ACTIVE business's working copy, so every existing helper
+// (dashboardTotals, customerTotals, bc* ...) works unchanged. On every
+// save, syncBusinessSnapshot() copies the working copy into the active
+// profile's data partition; switching profiles snapshots the old one and
+// loads the new one's data into the top level. Existing v2.1.2 data migrates
+// losslessly into the default profile on first load (see ensureProfiles).
+// USER vs BUSINESS: the user object is the person (Google/local auth);
+// a business profile is the shop. The header shows the active business
+// name; the Profile card shows the user name + active business info.
+// Business Info editing updates the ACTIVE business profile AND
+// settings.businessName (kept in sync for receipts/statements/back-compat).
 // Udhaar entry: amount = qty * rate (auto-calculated on save).
 // Cash entry: amount = cash received; category/item empty.
 // Customer balance = sum(udhaar) - sum(cash). Negative balance = he owes them.
@@ -132,8 +152,242 @@ export function emptyState() {
     entries: [],
     cashbook: [],
     committees: [],
-    settings: { lang: 'ur', businessName: APP_NAME, pinHash: null, pinEnabled: false, currency: 'PKR' },
+    deletedItems: [],
+    settings: {
+      lang: 'ur', businessName: APP_NAME, pinHash: null, pinEnabled: false, currency: 'PKR',
+      welcomed: false,
+      user: { authMode: 'local', userName: '', googleEmail: '', googlePhotoUrl: '', googleUid: '', googleName: '', avatarBase64: '' },
+      businesses: null,
+      activeBusinessId: null,
+    },
   };
+}
+
+// ---- Business profiles (multi-business) ----
+export function newBusinessProfile(name) {
+  return {
+    id: newId(),
+    name: String(name || '').trim(),
+    owner: '',
+    phone: '',
+    address: '',
+    type: '',
+    data: { customers: [], entries: [], cashbook: [], committees: [], deletedItems: [] },
+  };
+}
+
+function cloneJson(v) {
+  return JSON.parse(JSON.stringify(v === undefined ? null : v));
+}
+
+// Snapshot of the top-level working copy (active business's data).
+export function businessDataSnapshot(state) {
+  return {
+    customers: cloneJson(state.customers || []),
+    entries: cloneJson(state.entries || []),
+    cashbook: cloneJson(state.cashbook || []),
+    committees: cloneJson(state.committees || []),
+    deletedItems: cloneJson(state.deletedItems || []),
+  };
+}
+
+function loadBusinessData(state, data) {
+  state.customers = cloneJson((data && data.customers) || []);
+  state.entries = cloneJson((data && data.entries) || []);
+  state.cashbook = cloneJson((data && data.cashbook) || []);
+  state.committees = cloneJson((data && data.committees) || []);
+  state.deletedItems = cloneJson((data && data.deletedItems) || []);
+}
+
+// The active business profile object, or null.
+export function activeBusiness(state) {
+  const list = (state.settings && state.settings.businesses) || [];
+  if (!list.length) return null;
+  const id = state.settings.activeBusinessId;
+  return list.find(function (b) { return b.id === id; }) || list[0];
+}
+
+// Migration: create the businesses list on first v3 load. Legacy v2.1.2
+// data (top-level arrays + settings.businessName) becomes the default
+// profile — zero loss. If businesses already exist, only validate.
+export function ensureProfiles(state) {
+  if (!state.settings) state.settings = emptyState().settings;
+  if (!state.settings.user || typeof state.settings.user !== 'object') {
+    state.settings.user = emptyState().settings.user;
+  } else {
+    state.settings.user = Object.assign({}, emptyState().settings.user, state.settings.user);
+  }
+  const list = state.settings.businesses;
+  if (!Array.isArray(list) || !list.length) {
+    const prof = newBusinessProfile(state.settings.businessName && state.settings.businessName !== APP_NAME ? state.settings.businessName : '');
+    prof.id = 'default';
+    prof.data = businessDataSnapshot(state);
+    state.settings.businesses = [prof];
+    state.settings.activeBusinessId = 'default';
+  } else {
+    for (const b of list) {
+      if (!b.data || typeof b.data !== 'object') b.data = { customers: [], entries: [], cashbook: [], committees: [], deletedItems: [] };
+      if (!Array.isArray(b.data.deletedItems)) b.data.deletedItems = [];
+    }
+    if (!activeBusiness(state)) state.settings.activeBusinessId = list[0].id;
+  }
+  return state;
+}
+
+// Write the top-level working copy into the active profile's partition and
+// keep settings.businessName in sync with the active business name.
+export function syncBusinessSnapshot(state) {
+  ensureProfiles(state);
+  const b = activeBusiness(state);
+  if (b) {
+    b.data = businessDataSnapshot(state);
+    state.settings.businessName = b.name || '';
+  }
+  return state;
+}
+
+// Switch the active business: snapshot the old profile, load the new one.
+// Returns false when the id is unknown or already active.
+export function switchBusiness(state, id) {
+  ensureProfiles(state);
+  const list = state.settings.businesses;
+  const target = list.find(function (b) { return b.id === id; });
+  if (!target || target.id === state.settings.activeBusinessId) return false;
+  syncBusinessSnapshot(state);
+  state.settings.activeBusinessId = target.id;
+  loadBusinessData(state, target.data);
+  state.settings.businessName = target.name || '';
+  return true;
+}
+
+// Create a new EMPTY business profile and switch to it. Returns the profile.
+export function createBusiness(state, info) {
+  ensureProfiles(state);
+  syncBusinessSnapshot(state);
+  const prof = newBusinessProfile(info && info.name);
+  if (info) {
+    prof.owner = String(info.owner || '').trim();
+    prof.phone = String(info.phone || '').trim();
+    prof.address = String(info.address || '').trim();
+    prof.type = String(info.type || '').trim();
+  }
+  state.settings.businesses.push(prof);
+  state.settings.activeBusinessId = prof.id;
+  loadBusinessData(state, prof.data);
+  state.settings.businessName = prof.name || '';
+  return prof;
+}
+
+// Edit the ACTIVE business's info (Karobar ki maloomat / Edit Profile).
+// settings.businessName stays in sync (receipts + statements use it).
+export function updateBusinessInfo(state, patch) {
+  ensureProfiles(state);
+  const b = activeBusiness(state);
+  if (!b) return false;
+  if (patch) {
+    if (patch.name !== undefined) b.name = String(patch.name).trim();
+    if (patch.owner !== undefined) b.owner = String(patch.owner).trim();
+    if (patch.phone !== undefined) b.phone = String(patch.phone).trim();
+    if (patch.address !== undefined) b.address = String(patch.address).trim();
+    if (patch.type !== undefined) b.type = String(patch.type).trim();
+  }
+  state.settings.businessName = b.name || '';
+  return true;
+}
+
+// ---- Google / local auth profile (pure helpers; Firebase lives in firebase.js) ----
+// Apply a signed-in Google user to the local profile. Linking NEVER wipes
+// ledger data. By default the existing local name/business are kept; pass
+// adoptName=true only when the user explicitly chooses the Google name.
+export function applyGoogleUser(state, g, adoptName) {
+  if (!state.settings.user) state.settings.user = emptyState().settings.user;
+  const u = state.settings.user;
+  u.authMode = 'google';
+  u.googleUid = String((g && g.uid) || '');
+  u.googleEmail = String((g && g.email) || '');
+  u.googlePhotoUrl = String((g && g.photoURL) || '');
+  u.googleName = String((g && g.displayName) || '');
+  if (adoptName && g && g.displayName) u.userName = String(g.displayName).trim();
+  return state;
+}
+
+// Sign out: ends the Google session only. Ledger data + local name/business
+// stay exactly as they are.
+export function signOutToLocal(state) {
+  if (!state.settings.user) state.settings.user = emptyState().settings.user;
+  const u = state.settings.user;
+  u.authMode = 'local';
+  u.googleUid = '';
+  u.googleEmail = '';
+  u.googlePhotoUrl = '';
+  u.googleName = '';
+  return state;
+}
+
+// ---- Soft-delete (recycle bin) ----
+// Deletes move records into state.deletedItems instead of erasing them.
+// A deleted customer carries its entries so a restore brings both back.
+// BC members are NOT soft-deleted (their payments are part of BC integrity
+// and the safety lock already guards them — see bcCanDeleteMember).
+export function softDeleteEntry(state, entryId) {
+  const i = (state.entries || []).findIndex(function (e) { return e.id === entryId; });
+  if (i < 0) return false;
+  const entry = state.entries[i];
+  state.entries.splice(i, 1);
+  state.deletedItems.push({ id: newId(), kind: 'entry', data: entry, deletedAt: Date.now() });
+  return true;
+}
+
+export function softDeleteCustomer(state, customerId) {
+  const i = (state.customers || []).findIndex(function (c) { return c.id === customerId; });
+  if (i < 0) return false;
+  const customer = state.customers[i];
+  const entries = (state.entries || []).filter(function (e) { return e.customerId === customerId; });
+  state.customers.splice(i, 1);
+  state.entries = (state.entries || []).filter(function (e) { return e.customerId !== customerId; });
+  state.deletedItems.push({ id: newId(), kind: 'customer', data: { customer: customer, entries: entries }, deletedAt: Date.now() });
+  return true;
+}
+
+export function softDeleteCashbook(state, id) {
+  const i = (state.cashbook || []).findIndex(function (e) { return e.id === id; });
+  if (i < 0) return false;
+  const rec = state.cashbook[i];
+  state.cashbook.splice(i, 1);
+  state.deletedItems.push({ id: newId(), kind: 'cashbook', data: rec, deletedAt: Date.now() });
+  return true;
+}
+
+// Restore a soft-deleted record. Returns false when the id is unknown or
+// the record it points at already exists (e.g. restored twice).
+export function restoreDeleted(state, deletedId) {
+  const i = (state.deletedItems || []).findIndex(function (d) { return d.id === deletedId; });
+  if (i < 0) return false;
+  const rec = state.deletedItems[i];
+  if (rec.kind === 'entry') {
+    if ((state.entries || []).some(function (e) { return e.id === rec.data.id; })) return false;
+    state.entries.push(rec.data);
+  } else if (rec.kind === 'cashbook') {
+    if ((state.cashbook || []).some(function (e) { return e.id === rec.data.id; })) return false;
+    state.cashbook.push(rec.data);
+  } else if (rec.kind === 'customer') {
+    if ((state.customers || []).some(function (c) { return c.id === rec.data.customer.id; })) return false;
+    state.customers.push(rec.data.customer);
+    for (const e of rec.data.entries || []) {
+      if (!(state.entries || []).some(function (x) { return x.id === e.id; })) state.entries.push(e);
+    }
+  } else {
+    return false;
+  }
+  state.deletedItems.splice(i, 1);
+  return true;
+}
+
+// Permanently erase a soft-deleted record. Returns false when unknown.
+export function purgeDeleted(state, deletedId) {
+  const before = (state.deletedItems || []).length;
+  state.deletedItems = (state.deletedItems || []).filter(function (d) { return d.id !== deletedId; });
+  return state.deletedItems.length !== before;
 }
 
 export function loadState(storage) {
@@ -147,9 +401,22 @@ export function loadState(storage) {
     if (Array.isArray(parsed.entries)) s.entries = parsed.entries;
     if (Array.isArray(parsed.cashbook)) s.cashbook = parsed.cashbook;
     if (Array.isArray(parsed.committees)) s.committees = parsed.committees;
+    if (Array.isArray(parsed.deletedItems)) s.deletedItems = parsed.deletedItems;
     if (parsed.settings && typeof parsed.settings === 'object') {
       s.settings = Object.assign({}, s.settings, parsed.settings);
+      // v2.1.2 settings had no user object — fill defaults, don't clobber.
+      if (!parsed.settings.user || typeof parsed.settings.user !== 'object') {
+        s.settings.user = emptyState().settings.user;
+      }
     }
+    // First-launch welcome: existing users (any ledger data at all) skip it;
+    // a brand-new install (or an empty legacy store) sees the choice once.
+    const hasData = s.customers.length > 0 || s.entries.length > 0
+      || s.cashbook.length > 0 || s.committees.length > 0;
+    if (typeof parsed.settings !== 'object' || typeof parsed.settings.welcomed !== 'boolean') {
+      s.settings.welcomed = hasData;
+    }
+    ensureProfiles(s);
     return s;
   } catch (e) {
     return emptyState();
@@ -158,6 +425,7 @@ export function loadState(storage) {
 
 export function saveState(storage, state) {
   try {
+    syncBusinessSnapshot(state);
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch (e) {

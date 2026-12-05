@@ -81,6 +81,7 @@ function seedState() {
   const s = emptyState();
   s.settings.lang = 'ro';
   s.settings.currency = 'PKR';
+  s.settings.welcomed = true; // v3: skip the first-launch welcome screen
   s.customers = [{ id: 'c1', name: 'Ahmed Store Customer', phone: '03001234567', createdAt: 1 }];
   s.entries = [
     buildEntry({ type: 'udhaar', category: 'kirana', item: 'Chawal', qty: '2', rate: '500', date: '2026-12-05', note: '' }, 'c1'),
@@ -115,8 +116,19 @@ async function loadDom(seedJson) {
 function findBtn(doc, pred) {
   return Array.from(doc.querySelectorAll('button')).find(pred);
 }
-function navBtn(doc, label) {
-  return findBtn(doc, (b) => b.classList.contains('navbtn') && b.textContent.includes(label));
+// v3 navigation: Hub drawer (.hub-fab opens it, .hub-card picks a tool) and
+// the floating pill bar (.float-tab) for Khata / Profile.
+async function hubGo(doc, label) {
+  doc.querySelector('.hub-fab').click();
+  await sleep(400); // jsdom: React flushes the drawer render on the next tick
+  const card = Array.from(doc.querySelectorAll('.hub-card')).find((b) => b.textContent.includes(label));
+  assert(!!card, 'Hub has a ' + label + ' tool');
+  if (card) card.click();
+}
+function pillTab(doc, label) {
+  const tab = Array.from(doc.querySelectorAll('.float-tab')).find((b) => b.textContent.includes(label));
+  assert(!!tab, 'pill bar has a ' + label + ' tab');
+  if (tab) tab.click();
 }
 
 const { dom, errors } = await loadDom(seedState());
@@ -131,65 +143,27 @@ const segs = Array.from(toggle.querySelectorAll('.lang-seg'));
 assert(segs.length === 3, 'toggle has 3 segments');
 assert(segs.find((s) => s.textContent.trim() === 'Roman').classList.contains('active'), 'Roman segment is active');
 
+// Dashboard (v3)
 assertNoArabic(doc.body.textContent, 'Dashboard (Roman)');
-assert(doc.body.textContent.includes('Total Udhaar'), 'dashboard shows Total Udhaar');
-assert(doc.body.textContent.includes('Total Dena'), 'dashboard shows Total Dena');
-assert(doc.body.textContent.includes('Committee & Khata Manager'), 'tagline is Committee & Khata Manager');
-assert(doc.body.textContent.includes('Chawal'), 'kirana preset shows as Chawal (as stored), not Rice');
-assert(!doc.body.textContent.includes('Rice'), 'no Rice visible on dashboard');
+assert(doc.body.textContent.includes('Lene hain'), 'dashboard shows Lene hain');
+assert(doc.body.textContent.includes('Dene hain'), 'dashboard shows Dene hain');
+assert(doc.body.textContent.includes('Gahakon se lena hai'), 'dashboard shows Gahakon se lena hai');
+assert(doc.querySelectorAll('.sum-card').length === 2, '2 summary cards');
+assert(doc.body.textContent.includes('December Committee'), 'BC strip shows the active committee');
+assert(doc.body.textContent.includes('Ahmed Store Customer'), 'customer row on dashboard');
+assert(doc.querySelector('.cust-row .avatar.sq'), 'customer row has initials avatar');
+assert(doc.querySelector('.sticky-add'), 'sticky + Add Customer button present');
+assert(doc.querySelector('.hub-fab'), 'Hub FAB present');
+assert(doc.querySelectorAll('.float-tab').length === 2, 'pill bar has Khata + Profile');
 
-// Members tab + payment receipt modal
-navBtn(doc, 'Members').click();
-await sleep(400);
-doc = dom.window.document;
-assertNoArabic(doc.body.textContent, 'Members tab (Roman)');
-assert(doc.body.textContent.includes('BC Status'), 'member cards show BC Status');
-const badgeBtns = Array.from(doc.querySelectorAll('.badge-btn'));
-assert(badgeBtns.length === 3, '3 installment toggle badges');
-badgeBtns[0].click();
-await sleep(400);
-doc = dom.window.document;
-const aliCard = Array.from(doc.querySelectorAll('.member-card')).find((c) => c.textContent.includes('Ali'));
-const receiptBtn = Array.from(aliCard.querySelectorAll('button')).find((b) => b.textContent.includes('Receipt Dekhein'));
-receiptBtn.click();
-await sleep(400);
-doc = dom.window.document;
-assert(doc.querySelector('.receipt-overlay'), 'receipt modal opens');
-assertNoArabic(doc.querySelector('.receipt-overlay').textContent, 'Payment receipt modal (Roman)');
-assert(doc.querySelector('.receipt-print-card').textContent.includes('Kamyabi se ada ho gayi'), 'receipt says Kamyabi se ada ho gayi');
-findBtn(doc, (b) => b.textContent.trim() === 'Band karein').click();
-await sleep(300);
-doc = dom.window.document;
-
-// Lucky Draw tab (wheel hub must say BC in Roman mode)
-navBtn(doc, 'Lucky Draw').click();
-await sleep(400);
-doc = dom.window.document;
-assertNoArabic(doc.body.textContent, 'Lucky Draw tab (Roman)');
-assert(doc.querySelector('.wheel-hub') && doc.querySelector('.wheel-hub').textContent.trim() === 'BC', 'wheel hub reads BC in Roman mode');
-
-// History tab
-navBtn(doc, 'History').click();
-await sleep(400);
-doc = dom.window.document;
-assertNoArabic(doc.body.textContent, 'History tab (Roman)');
-
-// Dashboard again -> Khata view via Quick Action, then entry form dropdown
-navBtn(doc, 'Dashboard').click();
-await sleep(400);
-doc = dom.window.document;
-findBtn(doc, (b) => b.classList.contains('qa-btn') && b.textContent.includes('Nayi Khata Entry')).click();
-await sleep(400);
-doc = dom.window.document;
-assertNoArabic(doc.body.textContent, 'Khata view (Roman)');
-assert(doc.body.textContent.includes('Khata'), 'Khata view is titled Khata in Roman mode');
-const custRow = Array.from(doc.querySelectorAll('button.rowcard')).find((b) => b.textContent.includes('Ahmed Store Customer'));
-assert(!!custRow, 'customer row present in Ledger view');
-custRow.click();
+// Customer ledger: Chawal (as stored), not Rice
+doc.querySelector('.cust-row').click();
 await sleep(400);
 doc = dom.window.document;
 assertNoArabic(doc.body.textContent, 'Customer ledger (Roman)');
 assert(doc.body.textContent.includes('Total Udhaar'), 'ledger shows Total Udhaar');
+assert(doc.body.textContent.includes('Chawal'), 'kirana preset shows as Chawal (as stored), not Rice');
+assert(!doc.body.textContent.includes('Rice'), 'no Rice visible in ledger');
 const addEntryBtn = findBtn(doc, (b) => b.textContent.includes('Nayi Entry'));
 assert(!!addEntryBtn, 'ledger has + Nayi Entry button');
 if (addEntryBtn) {
@@ -213,28 +187,66 @@ if (addEntryBtn) {
   doc = dom.window.document;
 }
 
-// Wasooli view via Quick Action
-navBtn(doc, 'Dashboard').click();
+// Members tab + payment receipt modal (via Hub)
+await hubGo(doc, 'Members');
 await sleep(400);
 doc = dom.window.document;
-findBtn(doc, (b) => b.classList.contains('qa-btn') && b.textContent.trim() === 'Wasooli').click();
+assertNoArabic(doc.body.textContent, 'Members tab (Roman)');
+assert(doc.body.textContent.includes('BC Status'), 'member cards show BC Status');
+const badgeBtns = Array.from(doc.querySelectorAll('.badge-btn'));
+assert(badgeBtns.length === 3, '3 installment toggle badges');
+badgeBtns[0].click();
+await sleep(400);
+doc = dom.window.document;
+const aliCard = Array.from(doc.querySelectorAll('.member-card')).find((c) => c.textContent.includes('Ali'));
+const receiptBtn = Array.from(aliCard.querySelectorAll('button')).find((b) => b.textContent.includes('Receipt Dekhein'));
+receiptBtn.click();
+await sleep(400);
+doc = dom.window.document;
+assert(doc.querySelector('.receipt-overlay'), 'receipt modal opens');
+assertNoArabic(doc.querySelector('.receipt-overlay').textContent, 'Payment receipt modal (Roman)');
+assert(doc.querySelector('.receipt-print-card').textContent.includes('Kamyabi se ada ho gayi'), 'receipt says Kamyabi se ada ho gayi');
+findBtn(doc, (b) => b.textContent.trim() === 'Band karein').click();
+await sleep(300);
+doc = dom.window.document;
+
+// Lucky Draw tab (wheel hub must say BC in Roman mode)
+await hubGo(doc, 'Lucky Draw');
+await sleep(400);
+doc = dom.window.document;
+assertNoArabic(doc.body.textContent, 'Lucky Draw tab (Roman)');
+assert(doc.querySelector('.wheel-hub') && doc.querySelector('.wheel-hub').textContent.trim() === 'BC', 'wheel hub reads BC in Roman mode');
+
+// History tab
+await hubGo(doc, 'History');
+await sleep(400);
+doc = dom.window.document;
+assertNoArabic(doc.body.textContent, 'History tab (Roman)');
+
+// Wasooli view via Hub
+await hubGo(doc, 'Wasooli');
 await sleep(400);
 doc = dom.window.document;
 assertNoArabic(doc.body.textContent, 'Wasooli view (Roman)');
 assert(doc.body.textContent.includes('Jin se paise lene hain'), 'Wasooli view shows its subtitle');
 
-// Settings view via Quick Action
-navBtn(doc, 'Dashboard').click();
+// Profile view via pill bar (replaces old Settings)
+pillTab(doc, 'Profile');
 await sleep(400);
 doc = dom.window.document;
-findBtn(doc, (b) => b.classList.contains('qa-btn') && b.textContent.trim() === 'Settings').click();
-await sleep(400);
+assertNoArabic(doc.body.textContent, 'Profile view (Roman)');
+assert(doc.body.textContent.includes('Offline Local Profile'), 'profile shows local badge');
+assert(doc.body.textContent.includes('App version 3.0.0'), 'profile shows version 3.0.0');
+// Open the App Settings accordion: language selector must be there
+const accHead = Array.from(doc.querySelectorAll('.acc-head')).find((b) => b.textContent.includes('App Settings'));
+assert(!!accHead, 'Profile has an App Settings accordion');
+accHead.click();
+await sleep(300);
 doc = dom.window.document;
-assertNoArabic(doc.body.textContent, 'Settings view (Roman)');
-assert(doc.body.textContent.includes('App ki Zuban'), 'Settings shows App ki Zuban');
-const langBtns = Array.from(doc.querySelectorAll('.toggle-btn')).map((b) => b.textContent.trim());
-assert(langBtns.includes('Urdu') && langBtns.includes('Roman') && langBtns.includes('English'), 'Settings has all 3 language buttons (got: ' + langBtns.join(', ') + ')');
+assert(doc.body.textContent.includes('App ki Zuban'), 'App Settings shows App ki Zuban');
+const langBtns = Array.from(doc.querySelectorAll('.lang-toggle.wide .lang-seg')).map((b) => b.textContent.trim());
+assert(langBtns.includes('اردو') && langBtns.includes('Roman') && langBtns.includes('EN'), 'App Settings has all 3 language buttons (got: ' + langBtns.join(', ') + ')');
 
 dom.window.close();
 if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
-console.log('All v2.1.2 Roman Urdu purity checks passed.');
+console.log('All v3.0.0 Roman Urdu purity checks passed.');

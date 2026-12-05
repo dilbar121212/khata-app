@@ -1,161 +1,81 @@
+// Hisab Khata v3.0.0 — modern FinTech redesign (Easy Khata-inspired) +
+// Dual Profile & Authentication (Google Sign-In via Firebase, or local).
+// All data still lives ONLY in localStorage (key silkyline-khata-v1).
+// Ledger / cashbook / committee / wheel / receipt logic is unchanged
+// (see the preserved components at the end of this file).
 import { useEffect, useRef, useState } from 'react';
 import {
-  APP_NAME, CATEGORIES, CATEGORY_ORDER, OTHER_ITEM,
-  bcBalanceSheet, bcCanAddMember, bcCanDeleteMember, bcCurrentMonth, bcCycle,
-  bcDuration, bcEligible, bcHasPaidAny, bcHasReceived, bcHisaab, bcIsPaid,
-  bcLastDraw, bcMonths, bcMonthWinner, bcNextDrawMonth, bcPaidCount, bcPot,
-  bcWinMonth, bcWinners, buildCommittee, buildEntry, buildExport,
-  buildReceiptData, cashbookTotals, currencySymbol, customerEntries,
-  customerMonthTotals, customerTotals, dashboardTotals, deleteBcMember,
-  emptyState, fmtDate, fmtMoney, hashPin, loadState, monthKey, monthLabel,
-  newId, num, pinMatches, receiptWhatsAppText, saveState, thisMonthKey,
-  todayISO, updateBcMember, validateCommittee, validateEntry, validateImport,
+  APP_NAME, CATEGORIES, CATEGORY_ORDER, CURRENCIES, OTHER_ITEM,
+  activeBusiness, applyGoogleUser, bcBalanceSheet, bcCanAddMember, bcCanDeleteMember,
+  bcCurrentMonth, bcCycle, bcDuration, bcEligible, bcHasPaidAny, bcHasReceived,
+  bcHisaab, bcIsPaid, bcLastDraw, bcMonths, bcMonthWinner, bcNextDrawMonth,
+  bcPaidCount, bcPot, bcWinMonth, bcWinners, buildCommittee, buildEntry,
+  buildExport, buildReceiptData, cashbookTotals, createBusiness, currencySymbol,
+  customerEntries, customerMonthTotals, customerTotals, dashboardTotals,
+  deleteBcMember, emptyState, ensureProfiles, fmtDate, fmtMoney, hashPin,
+  loadState, monthKey, monthLabel, newId, num, pinMatches, purgeDeleted,
+  receiptWhatsAppText, restoreDeleted, saveState, signOutToLocal,
+  softDeleteCashbook, softDeleteCustomer, softDeleteEntry, switchBusiness,
+  thisMonthKey, todayISO, updateBcMember, updateBusinessInfo, validateCommittee,
+  validateEntry, validateImport,
 } from './store.js';
 import { categoryName, presetItemName, t } from './i18n.js';
+import {
+  getFirebaseAuth, isFirebaseConfigured, signInWithGoogle, signOutGoogle,
+  watchGoogleUser,
+} from './firebase.js';
+
+export const APP_URL = 'https://dilbar121212.github.io/khata-app/';
+export const APP_VERSION = '3.0.0';
 
 // ---- Inline SVG icons (Feather/Lucide style, stroke-based, no dependency) ----
-// Every icon is a stroke SVG coloured by currentColor, so the pastel tiles,
-// nav pills and buttons theme them with plain CSS. No new npm dependency.
-// Sizes come from CSS (.qa-ico svg, .nav-ico svg, .stat-badge svg, .btn svg).
 const ICON_PATHS = {
-  grid: (
-    <g>
-      <rect x="3" y="3" width="7" height="7" rx="1" />
-      <rect x="14" y="3" width="7" height="7" rx="1" />
-      <rect x="3" y="14" width="7" height="7" rx="1" />
-      <rect x="14" y="14" width="7" height="7" rx="1" />
-    </g>
-  ),
-  users: (
-    <g>
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </g>
-  ),
-  target: (
-    <g>
-      <circle cx="12" cy="12" r="10" />
-      <circle cx="12" cy="12" r="6" />
-      <circle cx="12" cy="12" r="2" />
-    </g>
-  ),
-  calendar: (
-    <g>
-      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-      <line x1="16" y1="2" x2="16" y2="6" />
-      <line x1="8" y1="2" x2="8" y2="6" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-    </g>
-  ),
-  clock: (
-    <g>
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 6 12 12 16 14" />
-    </g>
-  ),
-  filePlus: (
-    <g>
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <polyline points="14 2 14 8 20 8" />
-      <line x1="12" y1="18" x2="12" y2="12" />
-      <line x1="9" y1="15" x2="15" y2="15" />
-    </g>
-  ),
-  book: (
-    <g>
-      <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-      <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-    </g>
-  ),
-  banknote: (
-    <g>
-      <rect width="20" height="12" x="2" y="6" rx="2" ry="2" />
-      <circle cx="12" cy="12" r="2" />
-      <path d="M6 12h.01M18 12h.01" />
-    </g>
-  ),
-  layers: (
-    <g>
-      <polygon points="12 2 2 7 12 12 22 7 12 2" />
-      <polyline points="2 17 12 22 22 17" />
-      <polyline points="2 12 12 17 22 12" />
-    </g>
-  ),
-  database: (
-    <g>
-      <ellipse cx="12" cy="5" rx="9" ry="3" />
-      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-    </g>
-  ),
-  settings: (
-    <g>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </g>
-  ),
-  globe: (
-    <g>
-      <circle cx="12" cy="12" r="10" />
-      <line x1="2" y1="12" x2="22" y2="12" />
-      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-    </g>
-  ),
-  trendUp: (
-    <g>
-      <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-      <polyline points="17 6 23 6 23 12" />
-    </g>
-  ),
-  trendDown: (
-    <g>
-      <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
-      <polyline points="17 18 23 18 23 12" />
-    </g>
-  ),
-  wallet: (
-    <g>
-      <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
-      <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
-      <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
-    </g>
-  ),
-  receipt: (
-    <g>
-      <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" />
-      <line x1="8" y1="7" x2="16" y2="7" />
-      <line x1="8" y1="11" x2="16" y2="11" />
-    </g>
-  ),
-  phone: (
-    <g>
-      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-    </g>
-  ),
-  mail: (
-    <g>
-      <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-      <polyline points="22,6 12,13 2,6" />
-    </g>
-  ),
-  trophy: (
-    <g>
-      <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
-      <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
-      <path d="M4 22h16" />
-      <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
-      <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
-      <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
-    </g>
-  ),
-  rotate: (
-    <g>
-      <polyline points="23 4 23 10 17 10" />
-      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-    </g>
-  ),
+  grid: (<g><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></g>),
+  users: (<g><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></g>),
+  target: (<g><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></g>),
+  calendar: (<g><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></g>),
+  clock: (<g><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></g>),
+  filePlus: (<g><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></g>),
+  book: (<g><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></g>),
+  banknote: (<g><rect width="20" height="12" x="2" y="6" rx="2" ry="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></g>),
+  layers: (<g><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></g>),
+  database: (<g><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></g>),
+  settings: (<g><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></g>),
+  globe: (<g><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></g>),
+  trendUp: (<g><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></g>),
+  trendDown: (<g><polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" /></g>),
+  wallet: (<g><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" /></g>),
+  receipt: (<g><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" /><line x1="8" y1="7" x2="16" y2="7" /><line x1="8" y1="11" x2="16" y2="11" /></g>),
+  phone: (<g><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></g>),
+  mail: (<g><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></g>),
+  trophy: (<g><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /></g>),
+  rotate: (<g><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></g>),
+  store: (<g><path d="M3 9l1.7-5h14.6L21 9" /><path d="M3 9v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9" /><path d="M3 9h18" /><path d="M9.5 21v-7h5v7" /><path d="M7 12.5h.01M17 12.5h.01" /></g>),
+  chevronDown: (<g><polyline points="6 9 12 15 18 9" /></g>),
+  chevronLeft: (<g><polyline points="15 18 9 12 15 6" /></g>),
+  chevronRight: (<g><polyline points="9 18 15 12 9 6" /></g>),
+  x: (<g><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></g>),
+  plus: (<g><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></g>),
+  user: (<g><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></g>),
+  userPlus: (<g><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></g>),
+  search: (<g><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></g>),
+  sliders: (<g><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></g>),
+  printer: (<g><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></g>),
+  share: (<g><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" y1="13.51" x2="15.42" y2="17.49" /><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" /></g>),
+  download: (<g><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></g>),
+  card: (<g><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></g>),
+  trash: (<g><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></g>),
+  undo: (<g><polyline points="1 4 1 10 7 10" /><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" /></g>),
+  pencil: (<g><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></g>),
+  check: (<g><polyline points="20 6 9 17 4 12" /></g>),
+  logout: (<g><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></g>),
+  camera: (<g><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></g>),
+  menu: (<g><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></g>),
+  facebook: (<g><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" /></g>),
+  music: (<g><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></g>),
+  play: (<g><polygon points="6 3 20 12 6 21 6 3" /></g>),
+  googleG: (<g><text x="12" y="17" fontSize="17" fontWeight="800" textAnchor="middle" fill="currentColor" stroke="none">G</text></g>),
+  star: (<g><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></g>),
 };
 function Ico({ kind }) {
   return (
@@ -176,9 +96,25 @@ function openWa(text) {
   window.open(waLink(text), '_blank');
 }
 
+// Display names with translated fallbacks (never a hardcoded real name).
+function bizNameFor(state, lang) {
+  const b = activeBusiness(state);
+  const n = b && b.name ? b.name : '';
+  return n || t(lang, 'defaultBusinessName');
+}
+function userNameFor(state, lang) {
+  const u = state.settings && state.settings.user;
+  const n = u && u.userName ? u.userName : '';
+  return n || t(lang, 'defaultUserName');
+}
+function initialsOf(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return 'HK';
+}
+
 // ---- Lightweight confetti (canvas, no dependency, offline-safe) ----
-// Guarded everywhere: jsdom / old WebViews without canvas or AudioContext
-// simply skip the celebration instead of breaking the app.
 function fireConfetti() {
   try {
     const canvas = document.createElement('canvas');
@@ -188,7 +124,7 @@ function fireConfetti() {
     if (!ctx) { canvas.remove(); return; }
     canvas.width = window.innerWidth || 360;
     canvas.height = window.innerHeight || 640;
-    const colors = ['#0D5C46', '#10B981', '#F59E0B', '#FFFFFF', '#FBBF24'];
+    const colors = ['#635BFF', '#10B981', '#F59E0B', '#FFFFFF', '#FBBF24'];
     const parts = [];
     for (let i = 0; i < 120; i++) {
       parts.push({
@@ -245,7 +181,7 @@ function playFanfare() {
   } catch (e) { /* sound is cosmetic */ }
 }
 
-// ---- WhatsApp receipts (text; wa.me/?text= — no number hardcoded) ----
+// ---- WhatsApp texts (wa.me/?text= — no number hardcoded) ----
 function paymentReceiptText(lang, state, bc, member, month) {
   const cur = (state.settings && state.settings.currency) || 'PKR';
   const paidMonths = (bc.payments || []).filter(function (p) { return p.memberId === member.id; }).length;
@@ -257,7 +193,7 @@ function paymentReceiptText(lang, state, bc, member, month) {
   lines.push(t(lang, 'amountPaid') + ': ' + fmtMoney(bc.monthlyAmount, cur));
   lines.push(t(lang, 'date') + ': ' + fmtDate(todayISO()));
   lines.push(t(lang, 'remainingBalance') + ': ' + fmtMoney(remainingMonths * num(bc.monthlyAmount), cur) + ' (' + remainingMonths + ' ' + t(lang, 'monthsUnit') + ')');
-  lines.push('— ' + state.settings.businessName);
+  lines.push('— ' + bizNameFor(state, lang));
   return lines.join('\n');
 }
 
@@ -270,340 +206,70 @@ function winnerReceiptText(lang, state, bc, winner, month) {
   lines.push(t(lang, 'amountReceived') + ': ' + fmtMoney(bcPot(bc), cur));
   lines.push(t(lang, 'date') + ': ' + fmtDate(todayISO()));
   lines.push(t(lang, 'remainingBalance') + ': ' + fmtMoney(bcHisaab(bc).remainingBalance, cur));
-  lines.push('— ' + state.settings.businessName);
+  lines.push('— ' + bizNameFor(state, lang));
   return lines.join('\n');
 }
 
 function installmentReminderText(lang, state, bc, member, month) {
   const cur = (state.settings && state.settings.currency) || 'PKR';
   if (lang === 'ur') {
-    return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName;
+    return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + bizNameFor(state, lang);
   }
   if (lang === 'ro') {
-    return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + state.settings.businessName;
+    return 'Assalam o Alaikum ' + member.name + ', ' + bc.name + ' ki ' + monthLabel(month, lang) + ' ki qist ' + fmtMoney(bc.monthlyAmount, cur) + ' baaqi hai. Meherbani farma kar jald ada kar dein. — ' + bizNameFor(state, lang);
   }
-  return 'Assalam o Alaikum ' + member.name + ', your ' + monthLabel(month, lang) + ' installment of ' + fmtMoney(bc.monthlyAmount, cur) + ' for ' + bc.name + ' is pending. Kindly pay soon. — ' + state.settings.businessName;
+  return 'Assalam o Alaikum ' + member.name + ', your ' + monthLabel(month, lang) + ' installment of ' + fmtMoney(bc.monthlyAmount, cur) + ' for ' + bc.name + ' is pending. Kindly pay soon. — ' + bizNameFor(state, lang);
 }
 
-export default function App() {
-  const [state, setState] = useState(function () { return loadState(ls); });
-  const [tab, setTab] = useState('dashboard');
-  const [customerId, setCustomerId] = useState(null);
-  const [bcId, setBcId] = useState(null);
-  const [bcTabId, setBcTabId] = useState(null);
-  const [unlocked, setUnlocked] = useState(false);
-  const [toast, setToast] = useState('');
-  const [showPrivacy, setShowPrivacy] = useState(false);
-  const [showCard, setShowCard] = useState(false);
-
-  const lang = (state.settings && state.settings.lang) || 'ur';
-  const cur = (state.settings && state.settings.currency) || 'PKR';
-  const tr = function (key) { return t(lang, key); };
-
-  useEffect(function () {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
-  }, [lang]);
-
-  useEffect(function () {
-    if (ls) saveState(ls, state);
-  }, [state]);
-
-  useEffect(function () {
-    if (!toast) return;
-    const id = setTimeout(function () { setToast(''); }, 2600);
-    return function () { clearTimeout(id); };
-  }, [toast]);
-
-  function update(fn) {
-    setState(function (prev) {
-      const next = JSON.parse(JSON.stringify(prev));
-      fn(next);
-      return next;
-    });
-  }
-
-  // Language switch — same behaviour as the Settings language buttons;
-  // the header pill and Settings both call this one handler.
-  function setLang(l) {
-    update(function (s) { s.settings.lang = l; });
-  }
-
-  // Committee picked for the Members / Lucky Draw / History tabs
-  // (first committee by default; picker chips switch it).
-  const committees = state.committees || [];
-  const bcTab = committees.find(function (b) { return b.id === bcTabId; }) || committees[0] || null;
-
-  function updateCommittee(id, fn) {
-    update(function (s) {
-      const b = (s.committees || []).find(function (x) { return x.id === id; });
-      if (b) fn(b);
-    });
-  }
-
-  const pinOn = !!(state.settings && state.settings.pinEnabled && state.settings.pinHash);
-
-  if (pinOn && !unlocked) {
-    return (
-      <PinLock
-        lang={lang}
-        onUnlock={function (pin) {
-          if (pinMatches(pin, state.settings.pinHash)) { setUnlocked(true); return ''; }
-          return tr('pinWrong');
-        }}
-        onForgot={function () {
-          if (window.confirm(tr('forgotPinConfirm'))) {
-            if (ls) ls.removeItem('silkyline-khata-v1');
-            setState(emptyState());
-            setUnlocked(false);
-            setToast(tr('dataWiped'));
-          }
-        }}
-      />
-    );
-  }
-
-  const selected = state.customers.find(function (c) { return c.id === customerId; }) || null;
-  const bcSelected = (state.committees || []).find(function (b) { return b.id === bcId; }) || null;
-
-  return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <div className="logo">H</div>
-          <div>
-            <div className="brand-name">{lang === 'ur' ? tr('appName') : APP_NAME}</div>
-            <div className="brand-sub">{tr('tagline')}</div>
-          </div>
-        </div>
-        <div className="lang-toggle" role="group" aria-label={tr('language')}>
-          <button className={lang === 'ur' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('ur'); }} aria-label="Urdu">اردو</button>
-          <button className={lang === 'ro' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('ro'); }} aria-label="Roman Urdu">Roman</button>
-          <button className={lang === 'en' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('en'); }} aria-label="English">EN</button>
-        </div>
-      </header>
-
-      <main className="main">
-        {showPrivacy ? (
-          <PrivacyView lang={lang} onClose={function () { setShowPrivacy(false); }} />
-        ) : showCard ? (
-          <VisitingCard lang={lang} business={state.settings.businessName} onClose={function () { setShowCard(false); }} />
-        ) : selected ? (
-          <CustomerLedger
-            lang={lang}
-            state={state}
-            customer={selected}
-            onBack={function () { setCustomerId(null); }}
-            onAddEntry={function (draft) {
-              update(function (s) { s.entries.push(buildEntry(draft, selected.id)); });
-              setToast(tr('entrySaved'));
-            }}
-            onDeleteEntry={function (entryId) {
-              if (window.confirm(tr('deleteEntry'))) {
-                update(function (s) { s.entries = s.entries.filter(function (e) { return e.id !== entryId; }); });
-                setToast(tr('entryDeleted'));
-              }
-            }}
-            onDeleteCustomer={function () {
-              if (window.confirm(tr('deleteCustomer') + '\n' + tr('deleteCustomerWarn'))) {
-                update(function (s) {
-                  s.customers = s.customers.filter(function (c) { return c.id !== selected.id; });
-                  s.entries = s.entries.filter(function (e) { return e.customerId !== selected.id; });
-                });
-                setCustomerId(null);
-                setToast(tr('customerDeleted'));
-              }
-            }}
-          />
-        ) : bcSelected ? (
-          <BCDetail
-            lang={lang}
-            bc={bcSelected}
-            cur={cur}
-            business={state.settings.businessName}
-            onBack={function () { setBcId(null); }}
-            onUpdate={function (fn) { updateCommittee(bcSelected.id, fn); }}
-            onToast={function (msg) { setToast(msg); }}
-          />
-        ) : tab === 'dashboard' ? (
-          <Dashboard
-            lang={lang}
-            state={state}
-            bc={bcTab}
-            onOpenCustomer={function (id) { setCustomerId(id); setTab('khata'); }}
-            onGoTab={function (tb) { setTab(tb); }}
-          />
-        ) : tab === 'members' ? (
-          <MembersTab
-            lang={lang}
-            state={state}
-            bc={bcTab}
-            onPickBc={function (id) { setBcTabId(id); }}
-            onUpdate={function (fn) { if (bcTab) updateCommittee(bcTab.id, fn); }}
-            onGoBc={function () { setTab('bc'); }}
-            onToast={function (msg) { setToast(msg); }}
-          />
-        ) : tab === 'draw' ? (
-          <DrawTab
-            lang={lang}
-            state={state}
-            bc={bcTab}
-            onPickBc={function (id) { setBcTabId(id); }}
-            onUpdate={function (fn) { if (bcTab) updateCommittee(bcTab.id, fn); }}
-            onGoBc={function () { setTab('bc'); }}
-            onToast={function (msg) { setToast(msg); }}
-          />
-        ) : tab === 'history' ? (
-          <HistoryTab
-            lang={lang}
-            state={state}
-            bc={bcTab}
-            onPickBc={function (id) { setBcTabId(id); }}
-            onGoBc={function () { setTab('bc'); }}
-          />
-        ) : tab === 'khata' ? (
-          <CustomersList
-            lang={lang}
-            state={state}
-            onBack={function () { setTab('dashboard'); }}
-            onOpen={function (id) { setCustomerId(id); }}
-            onAdd={function (name, phone) {
-              update(function (s) {
-                s.customers.push({ id: newId(), name: name, phone: phone || '', createdAt: Date.now() });
-              });
-              setToast(tr('customerAdded'));
-            }}
-          />
-        ) : tab === 'cashbook' ? (
-          <CashbookView
-            lang={lang}
-            state={state}
-            onBack={function () { setTab('dashboard'); }}
-            onAdd={function (rec) {
-              update(function (s) { s.cashbook.push(rec); });
-              setToast(tr('cashSaved'));
-            }}
-            onDelete={function (id) {
-              if (window.confirm(tr('deleteEntry'))) {
-                update(function (s) { s.cashbook = s.cashbook.filter(function (e) { return e.id !== id; }); });
-                setToast(tr('cashDeleted'));
-              }
-            }}
-          />
-        ) : tab === 'wasooli' ? (
-          <WasooliView
-            lang={lang}
-            state={state}
-            onBack={function () { setTab('dashboard'); }}
-            onOpen={function (id) { setCustomerId(id); }}
-          />
-        ) : tab === 'bc' ? (
-          <BCView
-            lang={lang}
-            state={state}
-            onBack={function () { setTab('dashboard'); }}
-            onOpen={function (id) { setBcId(id); }}
-            onCreate={function (draft) {
-              update(function (s) { s.committees.push(buildCommittee(draft)); });
-              setToast(tr('bcCreated'));
-            }}
-          />
-        ) : (
-          <SettingsView
-            lang={lang}
-            state={state}
-            onBack={function () { setTab('dashboard'); }}
-            onLang={setLang}
-            onCurrency={function (c) { update(function (s) { s.settings.currency = c; }); }}
-            onBusiness={function (v) { update(function (s) { s.settings.businessName = v; }); }}
-            onShowPrivacy={function () { setShowPrivacy(true); }}
-            onShowCard={function () { setShowCard(true); }}
-            onSetPin={function (pin) {
-              update(function (s) { s.settings.pinHash = hashPin(pin); s.settings.pinEnabled = true; });
-              // Keep this session unlocked: the lock only applies from the
-              // NEXT app launch. Without this the app would lock the user
-              // out the instant they set the PIN.
-              setUnlocked(true);
-              setToast(tr('pinSet'));
-            }}
-            onRemovePin={function () {
-              update(function (s) { s.settings.pinHash = null; s.settings.pinEnabled = false; });
-              setToast(tr('pinRemoved'));
-            }}
-            onExport={function () {
-              const json = JSON.stringify(buildExport(state), null, 2);
-              const filename = 'hisab-khata-backup-' + todayISO() + '.json';
-              // In the Android wrapper the bridge saves via the system file
-              // picker (no storage permission needed). In a plain browser,
-              // fall back to a normal blob download.
-              if (typeof window !== 'undefined' && window.KhataBridge && window.KhataBridge.saveBackup) {
-                window.KhataBridge.saveBackup(json, filename);
-                setToast(tr('exportDone'));
-                return;
-              }
-              const blob = new Blob([json], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = filename;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-              setToast(tr('exportDone'));
-            }}
-            onImport={function (obj) {
-              const err = validateImport(obj);
-              if (err) { setToast(tr(err)); return; }
-              if (!window.confirm(tr('importConfirm'))) return;
-              const s = emptyState();
-              s.customers = obj.customers;
-              s.entries = obj.entries;
-              s.cashbook = obj.cashbook;
-              s.committees = Array.isArray(obj.committees) ? obj.committees : [];
-              if (obj.settings && typeof obj.settings === 'object') {
-                s.settings = Object.assign({}, s.settings, obj.settings);
-              }
-              setState(s);
-              setCustomerId(null);
-              setTab('dashboard');
-              setToast(tr('importDone'));
-            }}
-          />
-        )}
-      </main>
-
-      {!selected && !bcSelected && !showPrivacy && !showCard && (
-        <nav className="bottomnav">
-          {['dashboard', 'members', 'draw', 'history'].map(function (tb) {
-            return (
-              <button key={tb} className={tab === tb ? 'navbtn active' : 'navbtn'} onClick={function () { setTab(tb); }}>
-                <span className="nav-ico">{navIcon(tb)}</span>
-                <span>{tr('nav' + tb.charAt(0).toUpperCase() + tb.slice(1))}</span>
-              </button>
-            );
-          })}
-        </nav>
-      )}
-
-      {toast && <div className="toast">{toast}</div>}
-    </div>
-  );
+// ---- Avatar picture: compress to max 256x256 JPEG base64 (localStorage-safe) ----
+function compressAvatar(file) {
+  return new Promise(function (resolve) {
+    try {
+      if (!file || !window.FileReader || !window.Image) { resolve(null); return; }
+      const reader = new FileReader();
+      reader.onload = function () {
+        try {
+          const img = new Image();
+          img.onload = function () {
+            try {
+              const max = 256;
+              let w = img.naturalWidth || img.width || 0;
+              let h = img.naturalHeight || img.height || 0;
+              if (!w || !h) { resolve(null); return; }
+              const scale = Math.min(1, max / Math.max(w, h));
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+              const c = document.createElement('canvas');
+              c.width = w; c.height = h;
+              const ctx = c.getContext && c.getContext('2d');
+              if (!ctx) { resolve(null); return; }
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(c.toDataURL('image/jpeg', 0.85));
+            } catch (e) { resolve(null); }
+          };
+          img.onerror = function () { resolve(null); };
+          img.src = String(reader.result || '');
+        } catch (e) { resolve(null); }
+      };
+      reader.onerror = function () { resolve(null); };
+      reader.readAsDataURL(file);
+    } catch (e) { resolve(null); }
+  });
 }
 
-function navIcon(tb) {
-  if (tb === 'dashboard') return <Ico kind="grid" />;
-  if (tb === 'members') return <Ico kind="users" />;
-  if (tb === 'draw') return <Ico kind="target" />;
-  if (tb === 'history') return <Ico kind="calendar" />;
-  if (tb === 'khata') return <Ico kind="filePlus" />;
-  if (tb === 'cashbook') return <Ico kind="book" />;
-  if (tb === 'wasooli') return <Ico kind="banknote" />;
-  if (tb === 'bc') return <Ico kind="layers" />;
-  return <Ico kind="settings" />;
+function downloadBlob(blob, filename) {
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    return true;
+  } catch (e) { return false; }
 }
-
-// ---------- PIN LOCK ----------
 function PinLock({ lang, onUnlock, onForgot }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
@@ -643,192 +309,7 @@ function PinLock({ lang, onUnlock, onForgot }) {
   );
 }
 
-// ---------- DASHBOARD ----------
-function Dashboard({ lang, state, bc, onOpenCustomer, onGoTab }) {
-  const tr = function (k) { return t(lang, k); };
-  const cur = (state.settings && state.settings.currency) || 'PKR';
-  const fmt = function (n) { return fmtMoney(n, cur); };
-  const d = dashboardTotals(state);
-  const pending = state.customers
-    .map(function (c) { return { c: c, bal: customerTotals(state.entries, c.id).balance }; })
-    .filter(function (x) { return x.bal > 0; })
-    .sort(function (a, b) { return b.bal - a.bal; })
-    .slice(0, 3);
-  const recent = state.entries.slice().sort(function (a, b) {
-    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-    return (b.createdAt || 0) - (a.createdAt || 0);
-  }).slice(0, 5);
-  const custById = {};
-  state.customers.forEach(function (c) { custById[c.id] = c; });
-  // Active committee collection progress (current BC month).
-  const curMonth = bc ? bcCurrentMonth(bc) : null;
-  const paidCount = bc && curMonth ? bcPaidCount(bc, curMonth) : 0;
-  const totalMembers = bc ? bc.members.length : 0;
-  const pct = totalMembers > 0 ? Math.round((paidCount / totalMembers) * 100) : 0;
-  return (
-    <div>
-      <div className="grid2">
-        <div className="card stat">
-          <div className="stat-top">
-            <div className="stat-label">{tr('totalUdhaar')}</div>
-            <span className="stat-badge green"><Ico kind="trendUp" /></span>
-          </div>
-          <div className="stat-value">{fmt(d.totalUdhaar)}</div>
-          <div className="stat-sub">{tr('totalUdhaarSub')}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-top">
-            <div className="stat-label">{tr('totalDena')}</div>
-            <span className="stat-badge red"><Ico kind="trendDown" /></span>
-          </div>
-          <div className="stat-value red">{fmt(d.totalDena)}</div>
-          <div className="stat-sub">{tr('totalDenaSub')}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-top">
-            <div className="stat-label">{tr('cashBalance')}</div>
-            <span className="stat-badge teal"><Ico kind="wallet" /></span>
-          </div>
-          <div className="stat-value teal">{fmt(d.cashBalance)}</div>
-          <div className="stat-sub">{tr('cashBalanceSub')}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-top">
-            <div className="stat-label">{tr('todayEntries')} ({d.todayCount})</div>
-            <span className="stat-badge amber"><Ico kind="clock" /></span>
-          </div>
-          <div className="stat-value small">{fmt(d.todayUdhaar)} / {fmt(d.todayCash)}</div>
-          <div className="stat-sub">{tr('todayUdhaar')} / {tr('todayCash')}</div>
-        </div>
-      </div>
 
-      <div className="section-title">{tr('committeeSummary')}</div>
-      {bc ? (
-        <div className="card committee-card" onClick={function () { onGoTab('draw'); }}>
-          <div className="row-name big">{bc.name}</div>
-          <div className="row-sub">
-            {tr('members')}: {bc.members.length} / {bcDuration(bc)} · {tr('pot')}: {fmt(bcPot(bc))} · {tr('receivedBc')}: {bcWinners(bc).length}
-          </div>
-          <div className="progress-label">
-            {tr('collectionProgress')} — {monthLabel(curMonth, lang)}: {paidCount} / {totalMembers}
-          </div>
-          <div className="progress-track"><div className="progress-fill" style={{ width: pct + '%' }} /></div>
-          <div className="row-sub">{pct}% {tr('collectedThisMonth')}: {fmt(paidCount * num(bc.monthlyAmount))}</div>
-        </div>
-      ) : (
-        <div className="card empty-bc">
-          <div className="empty-bc-text">{tr('noCommittee')}</div>
-          <button className="btn primary" onClick={function () { onGoTab('bc'); }}>+ {tr('newBc')}</button>
-        </div>
-      )}
-
-      <div className="section-title">{tr('quickActions')}</div>
-      <div className="qa-grid">
-        <button className="qa-btn" onClick={function () { onGoTab('khata'); }}><span className="qa-ico green"><Ico kind="filePlus" /></span>{tr('qaNewEntry')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('cashbook'); }}><span className="qa-ico blue"><Ico kind="book" /></span>{tr('qaCashbook')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('wasooli'); }}><span className="qa-ico orange"><Ico kind="banknote" /></span>{tr('qaWasooli')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('bc'); }}><span className="qa-ico purple"><Ico kind="layers" /></span>{tr('qaCommittees')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico cyan"><Ico kind="database" /></span>{tr('qaBackup')}</button>
-        <button className="qa-btn" onClick={function () { onGoTab('settings'); }}><span className="qa-ico slate"><Ico kind="settings" /></span>{tr('qaSettings')}</button>
-      </div>
-
-      <div className="section-title">{tr('topPending')}</div>
-      {pending.length === 0 ? (
-        <div className="card muted">{tr('allSettled')}</div>
-      ) : (
-        pending.map(function (x) {
-          return (
-            <button key={x.c.id} className="rowcard" onClick={function () { onOpenCustomer(x.c.id); }}>
-              <span className="avatar">{x.c.name.slice(0, 1)}</span>
-              <span className="row-main">
-                <span className="row-name">{x.c.name}</span>
-                <span className="row-sub">{tr('owesYou')}</span>
-              </span>
-              <span className="row-amt red">{fmt(x.bal)}</span>
-            </button>
-          );
-        })
-      )}
-
-      <div className="section-title">{tr('recentEntries')}</div>
-      {recent.length === 0 ? (
-        <div className="card muted">{tr('noEntriesYet')}</div>
-      ) : (
-        recent.map(function (e) {
-          const c = custById[e.customerId];
-          return (
-            <div key={e.id} className="rowcard" onClick={c ? function () { onOpenCustomer(c.id); } : undefined}>
-              <span className="row-main">
-                <span className="row-name">{c ? c.name : '—'}{e.type === 'udhaar' && e.item ? ' — ' + presetItemName(lang, e.item) : ''}</span>
-                <span className="row-sub">{fmtDate(e.date)} · {e.type === 'udhaar' ? tr('udhaarLabel') : tr('cashLabel')}</span>
-              </span>
-              <span className={e.type === 'udhaar' ? 'row-amt red' : 'row-amt green'}>
-                {e.type === 'udhaar' ? '+' : '−'}{fmt(e.amount)}
-              </span>
-            </div>
-          );
-        })
-      )}
-      <button className="btn ghost full" onClick={function () { onGoTab('wasooli'); }}>{tr('viewAll')} — {tr('navWasooli')}</button>
-    </div>
-  );
-}
-
-// ---------- CUSTOMERS ----------
-function CustomersList({ lang, state, onOpen, onAdd, onBack }) {
-  const tr = function (k) { return t(lang, k); };
-  const cur = (state.settings && state.settings.currency) || 'PKR';
-  const fmt = function (n) { return fmtMoney(n, cur); };
-  const [q, setQ] = useState('');
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [err, setErr] = useState('');
-  const list = state.customers.filter(function (c) {
-    if (!q.trim()) return true;
-    const s = q.trim().toLowerCase();
-    return c.name.toLowerCase().indexOf(s) !== -1 || (c.phone || '').indexOf(s) !== -1;
-  });
-  return (
-    <div>
-      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('addCustomer')}</div>
-        <input className="input" value={name} placeholder={tr('namePlaceholder')}
-          onChange={function (e) { setName(e.target.value); }} />
-        <input className="input" value={phone} placeholder={tr('phoneOptional')} inputMode="tel"
-          onChange={function (e) { setPhone(e.target.value); }} />
-        {err && <div className="err">{err}</div>}
-        <button className="btn primary full" onClick={function () {
-          if (!name.trim()) { setErr(tr('nameRequired')); return; }
-          onAdd(name.trim(), phone.trim());
-          setName(''); setPhone(''); setErr('');
-        }}>{tr('addCustomer')}</button>
-      </div>
-      <input className="input search" value={q} placeholder={tr('searchCustomers')}
-        onChange={function (e) { setQ(e.target.value); }} />
-      {list.length === 0 && (
-        <div className="card muted">{q ? tr('noMatch') : tr('noCustomers')}</div>
-      )}
-      {list.map(function (c) {
-        const tot = customerTotals(state.entries, c.id);
-        return (
-          <button key={c.id} className="rowcard" onClick={function () { onOpen(c.id); }}>
-            <span className="avatar">{c.name.slice(0, 1)}</span>
-            <span className="row-main">
-              <span className="row-name">{c.name}</span>
-              <span className="row-sub">{c.phone || ''}</span>
-            </span>
-            <span className={'row-amt ' + (tot.balance > 0 ? 'red' : tot.balance < 0 ? 'amber' : 'green')}>
-              {tot.balance > 0 ? fmt(tot.balance) : tot.balance < 0 ? fmt(-tot.balance) : tr('settled')}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------- CUSTOMER LEDGER ----------
 function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEntry, onDeleteCustomer }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -970,6 +451,7 @@ function CustomerLedger({ lang, state, customer, onBack, onAddEntry, onDeleteEnt
 }
 
 // ---------- ENTRY FORM (item-waala udhaar) ----------
+
 function EntryForm({ lang, cur, onSave, onCancel }) {
   const tr = function (k) { return t(lang, k); };
   const fmt = function (n) { return fmtMoney(n, cur || 'PKR'); };
@@ -1085,6 +567,7 @@ function EntryForm({ lang, cur, onSave, onCancel }) {
 }
 
 // ---------- CASHBOOK ----------
+
 function CashbookView({ lang, state, onAdd, onDelete, onBack }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1179,6 +662,7 @@ function CashbookView({ lang, state, onAdd, onDelete, onBack }) {
 }
 
 // ---------- WASOOLI ----------
+
 function WasooliView({ lang, state, onOpen, onBack }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1222,6 +706,7 @@ function WasooliView({ lang, state, onOpen, onBack }) {
 }
 
 // ---------- BC / COMMITTEE ----------
+
 function BCView({ lang, state, onOpen, onCreate, onBack }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1533,6 +1018,7 @@ function BCDetail({ lang, bc, cur, business, onBack, onUpdate, onToast }) {
 }
 
 // ---------- COMMITTEE PICKER (shared by Members / Draw / History) ----------
+
 function CommitteePicker({ lang, state, bc, onPickBc, onGoBc }) {
   const tr = function (k) { return t(lang, k); };
   const list = state.committees || [];
@@ -1566,6 +1052,7 @@ function NoCommittee({ lang, onGoBc }) {
 }
 
 // ---------- MEMBERS TAB ----------
+
 function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1682,6 +1169,7 @@ function MembersTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
 }
 
 // ---------- WINNER POPUP (confetti + fanfare + WhatsApp winner card) ----------
+
 function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1723,6 +1211,7 @@ function WinnerPopup({ lang, state, bc, winner, month, onClose }) {
 // harmless no-op in the wrapper). WhatsApp uses window.location.href to
 // wa.me (the wrapper intercepts it and opens WhatsApp) with Ahmed's exact
 // message format from Part 2.
+
 function ReceiptModal({ lang, state, bc, member, month, kind, onClose }) {
   const tr = function (k) { return t(lang, k); };
   const receipt = buildReceiptData(state, bc, member, month, kind);
@@ -1757,6 +1246,7 @@ function ReceiptModal({ lang, state, bc, member, month, kind, onClose }) {
 }
 
 // ---------- LUCKY DRAW TAB ----------
+
 function DrawTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1841,6 +1331,7 @@ function DrawTab({ lang, state, bc, onPickBc, onUpdate, onGoBc, onToast }) {
 }
 
 // ---------- HISTORY TAB ----------
+
 function HistoryTab({ lang, state, bc, onPickBc, onGoBc }) {
   const tr = function (k) { return t(lang, k); };
   const cur = (state.settings && state.settings.currency) || 'PKR';
@@ -1895,6 +1386,7 @@ function HistoryTab({ lang, state, bc, onPickBc, onGoBc }) {
 // Visual spin wheel. Only ELIGIBLE members (no BC yet in this cycle) are on
 // the wheel, so the draw is fair by construction. Picks with crypto-random
 // when available, spins 5 full turns and lands the winner at the top.
+
 function Wheel({ lang, members, allCount, onResult }) {
   const tr = function (k) { return t(lang, k); };
   const [rotation, setRotation] = useState(0);
@@ -1980,124 +1472,8 @@ function Wheel({ lang, members, allCount, onResult }) {
   );
 }
 
-// ---------- SETTINGS ----------
-function SettingsView({ lang, state, onLang, onCurrency, onBusiness, onShowPrivacy, onShowCard, onSetPin, onRemovePin, onExport, onImport, onBack }) {
-  const tr = function (k) { return t(lang, k); };
-  const fileRef = useRef(null);
-  const [pin1, setPin1] = useState('');
-  const [pin2, setPin2] = useState('');
-  const [pinErr, setPinErr] = useState('');
-  const [pinMode, setPinMode] = useState(false);
-  const pinOn = !!(state.settings.pinEnabled && state.settings.pinHash);
-  return (
-    <div>
-      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('language')}</div>
-        <div className="type-toggle">
-          <button className={lang === 'ur' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('ur'); }}>{tr('urdu')}</button>
-          <button className={lang === 'ro' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('ro'); }}>{tr('roman')}</button>
-          <button className={lang === 'en' ? 'toggle-btn active-teal' : 'toggle-btn'} onClick={function () { onLang('en'); }}>{tr('english')}</button>
-        </div>
-        <label className="lbl">{tr('currency')}</label>
-        <div className="cat-row">
-          {['PKR', 'INR', 'BDT'].map(function (c) {
-            return (
-              <button key={c} className={((state.settings.currency || 'PKR') === c) ? 'chip active' : 'chip'}
-                onClick={function () { onCurrency(c); }}>{currencySymbol(c)} {c}</button>
-            );
-          })}
-        </div>
-        <p className="muted-text">{tr('currencySub')}</p>
-        <label className="lbl">{tr('businessName')}</label>
-        <input className="input" value={state.settings.businessName}
-          onChange={function (e) { onBusiness(e.target.value); }} placeholder={tr('businessNamePlaceholder')} />
-      </div>
 
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('visitingCard')}</div>
-        <p className="muted-text">{tr('visitingCardSub')}</p>
-        <button className="btn primary full" onClick={onShowCard}>{tr('visitingCard')}</button>
-      </div>
 
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('appLock')}</div>
-        <p className="muted-text">{tr('appLockSub')}</p>
-        {!pinMode && (
-          <div className="row-actions">
-            <button className="btn primary" onClick={function () { setPinMode(true); setPin1(''); setPin2(''); setPinErr(''); }}>
-              {pinOn ? tr('changePin') : tr('setPin')}
-            </button>
-            {pinOn && <button className="btn danger-ghost" onClick={onRemovePin}>{tr('disablePin')}</button>}
-          </div>
-        )}
-        {pinMode && (
-          <div>
-            <label className="lbl">{tr('enterPin')}</label>
-            <input className="input" type="password" inputMode="numeric" maxLength={4} value={pin1}
-              onChange={function (e) { setPin1(e.target.value.replace(/[^0-9]/g, '').slice(0, 4)); }} />
-            <label className="lbl">{tr('confirmPin')}</label>
-            <input className="input" type="password" inputMode="numeric" maxLength={4} value={pin2}
-              onChange={function (e) { setPin2(e.target.value.replace(/[^0-9]/g, '').slice(0, 4)); }} />
-            {pinErr && <div className="err">{pinErr}</div>}
-            <div className="row-actions">
-              <button className="btn primary" onClick={function () {
-                if (pin1.length !== 4 || pin2.length !== 4) { setPinErr(tr('enterPin')); return; }
-                if (pin1 !== pin2) { setPinErr(tr('pinMismatch')); return; }
-                onSetPin(pin1);
-                setPinMode(false);
-              }}>{tr('save')}</button>
-              <button className="btn ghost" onClick={function () { setPinMode(false); }}>{tr('cancel')}</button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('backup')}</div>
-        <p className="muted-text">{tr('backupSub')}</p>
-        <div className="grid3">
-          <div className="mini-stat"><div>{tr('customersCount')}</div><b>{state.customers.length}</b></div>
-          <div className="mini-stat"><div>{tr('entriesCount')}</div><b>{state.entries.length}</b></div>
-          <div className="mini-stat"><div>{tr('cashbookCount')}</div><b>{state.cashbook.length}</b></div>
-        </div>
-        <p className="muted-text">{tr('bcTitle')}: {state.committees.length}</p>
-        <button className="btn primary full" onClick={onExport}>{tr('exportData')}</button>
-        <p className="muted-text">{tr('exportDesc')}</p>
-        <button className="btn ghost full" onClick={function () { if (fileRef.current) fileRef.current.click(); }}>{tr('importData')}</button>
-        <p className="muted-text">{tr('importDesc')}</p>
-        <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }}
-          onChange={function (e) {
-            const f = e.target.files && e.target.files[0];
-            if (!f) return;
-            const r = new FileReader();
-            r.onload = function () {
-              try {
-                const obj = JSON.parse(String(r.result || ''));
-                onImport(obj);
-              } catch (err) { /* invalid JSON: ignored, validateImport path handles objects */ }
-            };
-            r.readAsText(f);
-            e.target.value = '';
-          }} />
-      </div>
-
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('privacyPolicy')}</div>
-        <button className="btn ghost full" onClick={onShowPrivacy}>{tr('privacyPolicy')}</button>
-      </div>
-
-      <div className="card">
-        <div className="section-title" style={{ marginTop: 0 }}>{tr('about')}</div>
-        <p className="muted-text">{tr('aboutText')}</p>
-        <p className="muted-text">{tr('contactEmail')}: silkylineai@gmail.com</p>
-        <p className="muted-text">Version 2.0.0</p>
-      </div>
-    </div>
-  );
-}
-
-// ---------- PRIVACY (in-app) ----------
 function PrivacyView({ lang, onClose }) {
   const tr = function (k) { return t(lang, k); };
   return (
@@ -2130,17 +1506,1440 @@ function PrivacyView({ lang, onClose }) {
 }
 
 // ---------- VISITING CARD ----------
-function VisitingCard({ lang, business, onClose }) {
+// ---------- PART C (v3.0.0): new screens + App shell ----------
+// Welcome, Dashboard, Profile, Visiting Cards, Hub drawer, App.
+
+// ---------- FIRST-LAUNCH WELCOME ----------
+function WelcomeView({ lang, signingIn, onGoogle, onLocal }) {
+  const tr = function (k) { return t(lang, k); };
+  const [name, setName] = useState('');
+  const [shop, setShop] = useState('');
+  return (
+    <div className="welcome-wrap">
+      <div className="welcome-card">
+        <div className="logo big">H</div>
+        <h2>{lang === 'ur' ? tr('appName') : APP_NAME}</h2>
+        <p className="welcome-title">{tr('welcomeTitle')}</p>
+        <p className="muted-text">{tr('welcomeSub')}</p>
+        <button className="btn google-btn" onClick={onGoogle} disabled={signingIn}>
+          <span className="inline-ico"><Ico kind="googleG" /></span>
+          {signingIn ? tr('signingIn') : tr('continueGoogle')}
+          <span className="rec-badge">{tr('recommended')}</span>
+        </button>
+        <div className="or-divider"><span>{tr('orDivider')}</span></div>
+        <div className="form-card">
+          <div className="section-title">{tr('createLocalProfile')}</div>
+          <p className="muted-text small-text">{tr('localProfileSub')}</p>
+          <label className="lbl">{tr('yourName')}</label>
+          <input className="input" value={name} placeholder={tr('yourNamePlaceholder')}
+            onChange={function (e) { setName(e.target.value); }} />
+          <label className="lbl">{tr('shopName')}</label>
+          <input className="input" value={shop} placeholder={tr('shopNamePlaceholder')}
+            onChange={function (e) { setShop(e.target.value); }} />
+          <button className="btn primary full" onClick={function () { onLocal(name, shop); }}>
+            {tr('startNow')}
+          </button>
+          <button className="btn ghost full" onClick={function () { onLocal('', ''); }}>
+            {tr('skipStart')}
+          </button>
+        </div>
+        <p className="muted-text small-text">{tr('offlineMode')}</p>
+      </div>
+    </div>
+  );
+}
+
+// ---------- NEW DASHBOARD (Khata tab) ----------
+function Dashboard({ lang, state, bc, onOpenCustomer, onGoTab }) {
+  const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const totals = dashboardTotals(state);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('date');
+  const [sortOpen, setSortOpen] = useState(false);
+
+  const rows = (state.customers || []).map(function (c) {
+    const bal = customerTotals(state.entries, c.id).balance;
+    let last = 0;
+    for (const e of state.entries || []) {
+      if (e.customerId !== c.id) continue;
+      const d = e.date ? Date.parse(e.date) : 0;
+      if (d > last) last = d;
+    }
+    return { customer: c, balance: bal, last: last };
+  });
+  const q = query.trim().toLowerCase();
+  let shown = rows.filter(function (r) {
+    if (q && r.customer.name.toLowerCase().indexOf(q) < 0
+      && (r.customer.phone || '').indexOf(q) < 0) return false;
+    if (filter === 'lene') return r.balance > 0;
+    if (filter === 'dene') return r.balance < 0;
+    return true;
+  });
+  shown = shown.slice().sort(function (a, b) {
+    if (sort === 'name') return a.customer.name.localeCompare(b.customer.name);
+    if (sort === 'balance') return b.balance - a.balance;
+    return b.last - a.last;
+  });
+
+  function balText(r) {
+    if (r.balance > 0) return { text: '- ' + fmtMoney(r.balance, cur), cls: 'neg' };
+    if (r.balance < 0) return { text: '+ ' + fmtMoney(-r.balance, cur), cls: 'pos' };
+    return { text: tr('settled'), cls: 'zero' };
+  }
+
+  return (
+    <div className="dash">
+      <div className="sum-grid">
+        <div className="sum-card rose">
+          <div className="sum-badge red"><Ico kind="trendDown" /></div>
+          <div className="sum-amt red-text">{fmtMoney(totals.totalUdhaar, cur)}</div>
+          <div className="sum-label">{tr('leneHain')}</div>
+          <div className="sum-sub">{tr('totalUdhaarSub')}</div>
+        </div>
+        <div className="sum-card mint">
+          <div className="sum-badge green"><Ico kind="trendUp" /></div>
+          <div className="sum-amt green-text">{fmtMoney(totals.totalDena, cur)}</div>
+          <div className="sum-label">{tr('deneHain')}</div>
+          <div className="sum-sub">{tr('totalDenaSub')}</div>
+        </div>
+      </div>
+
+      <div className="bc-strip" onClick={function () { onGoTab('bc'); }}>
+        {bc ? (
+          <>
+            <span className="bc-strip-ico"><Ico kind="layers" /></span>
+            <span className="bc-strip-main">
+              <span className="bc-strip-name">{bc.name}</span>
+              <span className="bc-strip-sub">
+                {tr('activeBc')} · {fmtMoney(bcPot(bc), cur)} · {bc.members.length}/{bcDuration(bc)} {tr('members')}
+              </span>
+            </span>
+            <span className="bc-strip-arrow"><Ico kind="chevronRight" /></span>
+          </>
+        ) : (
+          <>
+            <span className="bc-strip-ico"><Ico kind="plus" /></span>
+            <span className="bc-strip-main">
+              <span className="bc-strip-name">{tr('newBc')}</span>
+              <span className="bc-strip-sub">{tr('bcSub')}</span>
+            </span>
+            <span className="bc-strip-arrow"><Ico kind="chevronRight" /></span>
+          </>
+        )}
+      </div>
+
+      <div className="cust-head">
+        <div className="section-title">{tr('yourCustomers')} · {rows.length}</div>
+      </div>
+      <div className="search-row">
+        <div className="search-box">
+          <span className="inline-ico"><Ico kind="search" /></span>
+          <input value={query} placeholder={tr('searchCustomer')}
+            onChange={function (e) { setQuery(e.target.value); }} />
+        </div>
+        <button className="icon-btn" title={tr('exportPdf')}
+          onClick={function () {
+            document.body.classList.add('printing-list');
+            window.print();
+            setTimeout(function () { document.body.classList.remove('printing-list'); }, 800);
+          }}>
+          <Ico kind="printer" />
+        </button>
+        <button className="icon-btn" title={tr('sortBy')}
+          onClick={function () { setSortOpen(!sortOpen); }}>
+          <Ico kind="sliders" />
+        </button>
+      </div>
+      {sortOpen && (
+        <div className="sort-menu">
+          {['name', 'date', 'balance'].map(function (s) {
+            return (
+              <button key={s} className={sort === s ? 'sort-item active' : 'sort-item'}
+                onClick={function () { setSort(s); setSortOpen(false); }}>
+                {tr('sort' + s.charAt(0).toUpperCase() + s.slice(1))}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="filter-pills">
+        <button className={filter === 'all' ? 'pill active' : 'pill'}
+          onClick={function () { setFilter('all'); }}>{tr('filterAll')}</button>
+        <button className={filter === 'lene' ? 'pill active' : 'pill'}
+          onClick={function () { setFilter('lene'); }}>{tr('filterLene')}</button>
+        <button className={filter === 'dene' ? 'pill active' : 'pill'}
+          onClick={function () { setFilter('dene'); }}>{tr('filterDene')}</button>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="card muted">{rows.length === 0 ? tr('noCustomers') : tr('noMatch')}</div>
+      ) : (
+        shown.map(function (r) {
+          const b = balText(r);
+          return (
+            <div key={r.customer.id} className="cust-row"
+              onClick={function () { onOpenCustomer(r.customer.id); }}>
+              <span className="avatar sq">{initialsOf(r.customer.name)}</span>
+              <span className="cust-main">
+                <span className="row-name">{r.customer.name}</span>
+                <span className="row-sub">
+                  {r.last ? tr('lastTransacted') + ': ' + fmtDate(new Date(r.last).toISOString().slice(0, 10)) : tr('noEntriesYet')}
+                </span>
+              </span>
+              <span className={'cust-bal ' + b.cls}>{b.text}</span>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+// ---------- ADD CUSTOMER MODAL ----------
+function AddCustomerModal({ lang, onSave, onClose }) {
+  const tr = function (k) { return t(lang, k); };
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={function (e) { e.stopPropagation(); }}>
+        <div className="modal-title">{tr('addCustomer')}</div>
+        {err && <div className="err">{err}</div>}
+        <label className="lbl">{tr('name')}</label>
+        <input className="input" value={name} placeholder={tr('namePlaceholder')}
+          onChange={function (e) { setName(e.target.value); }} />
+        <label className="lbl">{tr('phone')}</label>
+        <input className="input" value={phone} placeholder={tr('phoneOptional')} inputMode="tel"
+          onChange={function (e) { setPhone(e.target.value); }} />
+        <div className="row-actions">
+          <button className="btn primary" onClick={function () {
+            if (!name.trim()) { setErr(tr('nameRequired')); return; }
+            onSave(name.trim(), phone.trim());
+          }}>{tr('save')}</button>
+          <button className="btn ghost" onClick={onClose}>{tr('cancel')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- NEW BUSINESS MODAL ----------
+function NewBusinessModal({ lang, onSave, onClose }) {
+  const tr = function (k) { return t(lang, k); };
+  const [name, setName] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={function (e) { e.stopPropagation(); }}>
+        <div className="modal-title">{tr('newBusinessTitle')}</div>
+        {err && <div className="err">{err}</div>}
+        <label className="lbl">{tr('businessName')}</label>
+        <input className="input" value={name} placeholder={tr('businessNamePlaceholder')}
+          onChange={function (e) { setName(e.target.value); }} />
+        <div className="row-actions">
+          <button className="btn primary" onClick={function () {
+            if (!name.trim()) { setErr(tr('nameRequired')); return; }
+            onSave(name.trim());
+          }}>{tr('save')}</button>
+          <button className="btn ghost" onClick={onClose}>{tr('cancel')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- EDIT PROFILE MODAL (user + business, one form) ----------
+function EditProfileModal({ lang, state, onSave, onClose }) {
+  const tr = function (k) { return t(lang, k); };
+  const u = (state.settings && state.settings.user) || {};
+  const b = activeBusiness(state) || {};
+  const [userName, setUserName] = useState(u.userName || '');
+  const [name, setName] = useState(b.name || '');
+  const [owner, setOwner] = useState(b.owner || '');
+  const [phone, setPhone] = useState(b.phone || '');
+  const [address, setAddress] = useState(b.address || '');
+  const [type, setType] = useState(b.type || 'typeGeneralStore');
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={function (e) { e.stopPropagation(); }}>
+        <div className="modal-title">{tr('editProfile')}</div>
+        <label className="lbl">{tr('yourName')}</label>
+        <input className="input" value={userName} placeholder={tr('yourNamePlaceholder')}
+          onChange={function (e) { setUserName(e.target.value); }} />
+        <label className="lbl">{tr('businessName')}</label>
+        <input className="input" value={name} placeholder={tr('businessNamePlaceholder')}
+          onChange={function (e) { setName(e.target.value); }} />
+        <label className="lbl">{tr('ownerName')}</label>
+        <input className="input" value={owner} placeholder={tr('ownerNamePlaceholder')}
+          onChange={function (e) { setOwner(e.target.value); }} />
+        <label className="lbl">{tr('phone')}</label>
+        <input className="input" value={phone} placeholder={tr('phoneOptional')} inputMode="tel"
+          onChange={function (e) { setPhone(e.target.value); }} />
+        <label className="lbl">{tr('businessAddress')}</label>
+        <input className="input" value={address} placeholder={tr('addressPlaceholder')}
+          onChange={function (e) { setAddress(e.target.value); }} />
+        <label className="lbl">{tr('businessType')}</label>
+        <select className="input" value={type} onChange={function (e) { setType(e.target.value); }}>
+          {['typeGeneralStore', 'typeKiranaShop', 'typeMobile', 'typeClothing', 'typePharmacy', 'typeOther'].map(function (k) {
+            return <option key={k} value={k}>{tr(k)}</option>;
+          })}
+        </select>
+        <div className="row-actions">
+          <button className="btn primary" onClick={function () {
+            onSave({ userName: userName, name: name, owner: owner, phone: phone, address: address, type: type });
+          }}>{tr('save')}</button>
+          <button className="btn ghost" onClick={onClose}>{tr('cancel')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- PROFILE & SETTINGS ----------
+function ProfileView({ lang, state, onLang, onCurrency, onSetPin, onRemovePin,
+  onExport, onImport, onClearData, onShowPrivacy, onShowCard, onGoTab,
+  onConnectGoogle, onSignOut, onAvatar, onSaveProfile, onRestoreDeleted,
+  onPurgeDeleted, onToast }) {
+  const tr = function (k) { return t(lang, k); };
+  const u = (state.settings && state.settings.user) || {};
+  const b = activeBusiness(state) || {};
+  const isGoogle = u.authMode === 'google';
+  const [openAcc, setOpenAcc] = useState('');
+  const [showEdit, setShowEdit] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinErr, setPinErr] = useState('');
+  const fileRef = useRef(null);
+  const avatarRef = useRef(null);
+  const pinOn = !!(state.settings && state.settings.pinEnabled && state.settings.pinHash);
+  const photo = isGoogle && u.googlePhotoUrl ? u.googlePhotoUrl : (u.avatarBase64 || '');
+
+  function toggleAcc(k) { setOpenAcc(openAcc === k ? '' : k); }
+
+  function doImportFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function () {
+      try { onImport(JSON.parse(String(reader.result || ''))); }
+      catch (e) { onToast(tr('importFailed')); }
+    };
+    reader.readAsText(file);
+  }
+
+  function helpline() {
+    const phone = (b.phone || '').replace(/[^0-9]/g, '');
+    if (!phone) {
+      onToast(tr('addPhoneFirst'));
+      setOpenAcc('business');
+      return;
+    }
+    window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(tr('helplineMsg') || 'Assalam o Alaikum'), '_blank');
+  }
+
+  const deleted = (state.deletedItems || []);
+
+  return (
+    <div className="profile">
+      {showEdit && (
+        <EditProfileModal lang={lang} state={state}
+          onClose={function () { setShowEdit(false); }}
+          onSave={function (patch) { onSaveProfile(patch); setShowEdit(false); }} />
+      )}
+      <input ref={avatarRef} type="file" accept="image/*" style={{ display: 'none' }}
+        onChange={function (e) {
+          const f = e.target.files && e.target.files[0];
+          if (f) onAvatar(f);
+          e.target.value = '';
+        }} />
+
+      <div className="profile-card">
+        <div className="profile-top">
+          <div className="profile-avatar-wrap">
+            {photo ? (
+              <img className="profile-avatar" src={photo} alt="" />
+            ) : (
+              <span className="profile-avatar initials">{initialsOf(userNameFor(state, lang))}</span>
+            )}
+            <button className="avatar-cam" title={tr('changePhoto')}
+              onClick={function () { if (avatarRef.current) avatarRef.current.click(); }}>
+              <Ico kind="camera" />
+            </button>
+          </div>
+          <div className="profile-id">
+            <div className="profile-name">{userNameFor(state, lang)}</div>
+            <div className="profile-biz">{bizNameFor(state, lang)}</div>
+            {b.phone ? <div className="profile-phone">{b.phone}</div> : null}
+            {isGoogle && u.googleEmail ? <div className="profile-phone">{u.googleEmail}</div> : null}
+          </div>
+        </div>
+        <div className="profile-badges">
+          <span className={isGoogle ? 'status-chip ok' : 'status-chip wait'}>
+            {isGoogle ? tr('googleConnected') : tr('localProfile')}
+          </span>
+        </div>
+        <div className="row-actions">
+          <button className="btn primary small" onClick={function () { setShowEdit(true); }}>
+            <Ico kind="pencil" /> {tr('editProfile')}
+          </button>
+          {isGoogle ? (
+            <button className="btn ghost small" onClick={onSignOut}>
+              <Ico kind="logout" /> {tr('signOut')}
+            </button>
+          ) : (
+            <button className="btn ghost small" onClick={onConnectGoogle}>
+              <span className="inline-ico"><Ico kind="googleG" /></span> {tr('connectGmail')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="section-title">{tr('shortcuts')}</div>
+      <div className="shortcut-row">
+        <button className="shortcut orange" onClick={onShowCard}>
+          <span className="shortcut-ico"><Ico kind="card" /></span>
+          <span>{tr('visitingCards')}</span>
+        </button>
+        <button className="shortcut blue" onClick={function () { onGoTab('wasooli'); }}>
+          <span className="shortcut-ico"><Ico kind="calendar" /></span>
+          <span>{tr('navWasooli')}</span>
+        </button>
+        <button className="shortcut teal" onClick={function () { onGoTab('cashbook'); }}>
+          <span className="shortcut-ico"><Ico kind="banknote" /></span>
+          <span>{tr('navCashbook')}</span>
+        </button>
+      </div>
+
+      <div className="section-title">{tr('khataSettings')}</div>
+      <div className="accordion">
+        <button className="acc-head" onClick={function () { toggleAcc('business'); }}>
+          <span><Ico kind="store" /> {tr('businessInfo')}</span>
+          <Ico kind="chevronDown" />
+        </button>
+        {openAcc === 'business' && (
+          <div className="acc-body">
+            <BusinessInfoForm lang={lang} state={state} onSave={onSaveProfile} onToast={onToast} />
+          </div>
+        )}
+
+        <button className="acc-head" onClick={function () { toggleAcc('settings'); }}>
+          <span><Ico kind="settings" /> {tr('appSettings')}</span>
+          <Ico kind="chevronDown" />
+        </button>
+        {openAcc === 'settings' && (
+          <div className="acc-body">
+            <label className="lbl">{tr('language')}</label>
+            <div className="lang-toggle wide" role="group">
+              <button className={lang === 'ur' ? 'lang-seg active' : 'lang-seg'} onClick={function () { onLang('ur'); }}>اردو</button>
+              <button className={lang === 'ro' ? 'lang-seg active' : 'lang-seg'} onClick={function () { onLang('ro'); }}>Roman</button>
+              <button className={lang === 'en' ? 'lang-seg active' : 'lang-seg'} onClick={function () { onLang('en'); }}>EN</button>
+            </div>
+            <label className="lbl">{tr('currency')}</label>
+            <div className="pill-row">
+              {Object.keys(CURRENCIES).map(function (c) {
+                const curNow = (state.settings && state.settings.currency) || 'PKR';
+                return (
+                  <button key={c} className={curNow === c ? 'pill active' : 'pill'}
+                    onClick={function () { onCurrency(c); }}>{CURRENCIES[c].label}</button>
+                );
+              })}
+            </div>
+            <label className="lbl">{tr('appLock')}</label>
+            {pinOn ? (
+              <button className="btn ghost full" onClick={onRemovePin}>{tr('removePin')}</button>
+            ) : (
+              <div className="pin-set-row">
+                <input className="input pin-input" value={pinInput} inputMode="numeric" maxLength="4"
+                  placeholder={tr('setPinPlaceholder')}
+                  onChange={function (e) { setPinInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 4)); }} />
+                <button className="btn primary" onClick={function () {
+                  if (pinInput.length !== 4) { setPinErr(tr('pinLength')); return; }
+                  setPinErr(''); onSetPin(pinInput); setPinInput('');
+                }}>{tr('setPin')}</button>
+              </div>
+            )}
+            {pinErr && <div className="err">{pinErr}</div>}
+            <button className="btn ghost full" onClick={function () { setShowPrivacy(true); }}>
+              {tr('privacyPolicy')}
+            </button>
+            <button className="btn danger-ghost full" onClick={function () {
+              if (window.confirm(tr('clearDataConfirm'))) onClearData();
+            }}>{tr('clearData')}</button>
+          </div>
+        )}
+
+        <button className="acc-head" onClick={function () { toggleAcc('deleted'); }}>
+          <span><Ico kind="trash" /> {tr('deletedItems')} {deleted.length ? '(' + deleted.length + ')' : ''}</span>
+          <Ico kind="chevronDown" />
+        </button>
+        {openAcc === 'deleted' && (
+          <div className="acc-body">
+            <p className="muted-text small-text">{tr('deletedItemsSub')}</p>
+            {deleted.length === 0 ? (
+              <div className="card muted">{tr('noDeletedItems')}</div>
+            ) : deleted.map(function (d) {
+              const label = d.kind === 'customer'
+                ? (d.data && d.data.customer ? d.data.customer.name : tr('customers'))
+                : d.kind === 'cashbook'
+                  ? (tr('navCashbook') + ' · ' + fmtMoney(d.data && d.data.amount ? d.data.amount : 0, (state.settings && state.settings.currency) || 'PKR'))
+                  : (d.data && d.data.item ? d.data.item : tr('entryType'));
+              return (
+                <div key={d.id} className="deleted-row">
+                  <span className="deleted-label">{label}</span>
+                  <span className="deleted-actions">
+                    <button className="btn ghost small" onClick={function () { onRestoreDeleted(d.id); }}>
+                      <Ico kind="undo" /> {tr('restore')}
+                    </button>
+                    <button className="btn danger-ghost small" onClick={function () {
+                      if (window.confirm(tr('confirmDeleteForever'))) onPurgeDeleted(d.id);
+                    }}>{tr('deleteForever')}</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <button className="acc-head" onClick={function () { toggleAcc('backup'); }}>
+          <span><Ico kind="database" /> {tr('backupRestore')}</span>
+          <Ico kind="chevronDown" />
+        </button>
+        {openAcc === 'backup' && (
+          <div className="acc-body">
+            <p className="muted-text small-text">{tr('exportDesc')}</p>
+            <button className="btn primary full" onClick={onExport}>{tr('exportData')}</button>
+            <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
+              onChange={function (e) {
+                const f = e.target.files && e.target.files[0];
+                if (f) doImportFile(f);
+                e.target.value = '';
+              }} />
+            <button className="btn ghost full" onClick={function () { if (fileRef.current) fileRef.current.click(); }}>
+              {tr('importData')}
+            </button>
+          </div>
+        )}
+
+        <button className="acc-head" onClick={function () {
+          const text = tr('shareAppText') + ' ' + APP_URL;
+          if (navigator.share) {
+            navigator.share({ title: APP_NAME, text: text, url: APP_URL }).catch(function () { /* dismissed */ });
+          } else {
+            openWa(text);
+          }
+        }}>
+          <span><Ico kind="share" /> {tr('shareApp')}</span>
+          <Ico kind="chevronRight" />
+        </button>
+        <button className="acc-head" onClick={function () { window.open(APP_URL, '_blank'); }}>
+          <span><Ico kind="star" /> {tr('rateApp')}</span>
+          <Ico kind="chevronRight" />
+        </button>
+      </div>
+
+      <button className="helpline-btn" onClick={helpline}>
+        <span className="wa-ico">✆</span> {tr('whatsappHelpline')}
+      </button>
+
+      <div className="section-title">{tr('followUs')}</div>
+      <div className="social-row">
+        <a className="social-btn" href="https://www.facebook.com/102611535127510" target="_blank" rel="noreferrer" aria-label="Facebook">
+          <Ico kind="facebook" />
+        </a>
+        <a className="social-btn" href="https://www.tiktok.com/@silkylineai" target="_blank" rel="noreferrer" aria-label="TikTok">
+          <Ico kind="music" />
+        </a>
+        <a className="social-btn" href="https://www.youtube.com/@silkylineai" target="_blank" rel="noreferrer" aria-label="YouTube">
+          <Ico kind="play" />
+        </a>
+      </div>
+      <p className="version-foot">{tr('versionLabel')} {APP_VERSION}</p>
+    </div>
+  );
+}
+
+// ---------- BUSINESS INFO FORM (inside Profile accordion) ----------
+function BusinessInfoForm({ lang, state, onSave, onToast }) {
+  const tr = function (k) { return t(lang, k); };
+  const b = activeBusiness(state) || {};
+  const [name, setName] = useState(b.name || '');
+  const [owner, setOwner] = useState(b.owner || '');
+  const [phone, setPhone] = useState(b.phone || '');
+  const [address, setAddress] = useState(b.address || '');
+  const [type, setType] = useState(b.type || 'typeGeneralStore');
+  return (
+    <div>
+      <label className="lbl">{tr('businessName')}</label>
+      <input className="input" value={name} placeholder={tr('businessNamePlaceholder')}
+        onChange={function (e) { setName(e.target.value); }} />
+      <label className="lbl">{tr('ownerName')}</label>
+      <input className="input" value={owner} placeholder={tr('ownerNamePlaceholder')}
+        onChange={function (e) { setOwner(e.target.value); }} />
+      <label className="lbl">{tr('phone')}</label>
+      <input className="input" value={phone} placeholder={tr('phoneOptional')} inputMode="tel"
+        onChange={function (e) { setPhone(e.target.value); }} />
+      <label className="lbl">{tr('businessAddress')}</label>
+      <input className="input" value={address} placeholder={tr('addressPlaceholder')}
+        onChange={function (e) { setAddress(e.target.value); }} />
+      <label className="lbl">{tr('businessType')}</label>
+      <select className="input" value={type} onChange={function (e) { setType(e.target.value); }}>
+        {['typeGeneralStore', 'typeKiranaShop', 'typeMobile', 'typeClothing', 'typePharmacy', 'typeOther'].map(function (k) {
+          return <option key={k} value={k}>{tr(k)}</option>;
+        })}
+      </select>
+      <button className="btn primary full" onClick={function () {
+        onSave({ name: name, owner: owner, phone: phone, address: address, type: type });
+        onToast(tr('profileSaved'));
+      }}>{tr('save')}</button>
+    </div>
+  );
+}
+
+// ---------- HUB DRAWER ----------
+function HubDrawer({ lang, open, onClose, onGo }) {
+  const tr = function (k) { return t(lang, k); };
+  if (!open) return null;
+  const tools = [
+    { tab: 'dashboard', icon: 'filePlus', label: tr('navKhata') },
+    { tab: 'cashbook', icon: 'book', label: tr('navCashbook') },
+    { tab: 'bc', icon: 'layers', label: tr('navBc') },
+    { tab: 'draw', icon: 'target', label: tr('navDraw') },
+    { tab: 'wasooli', icon: 'banknote', label: tr('navWasooli') },
+    { tab: 'backup', icon: 'database', label: tr('backupRestore') },
+    { tab: 'history', icon: 'calendar', label: tr('navHistory') },
+    { tab: 'members', icon: 'users', label: tr('navMembers') },
+  ];
+  return (
+    <div className="hub-overlay" onClick={onClose}>
+      <div className="hub-sheet" onClick={function (e) { e.stopPropagation(); }}>
+        <div className="hub-title">{tr('hubTitle')}</div>
+        <div className="hub-grid">
+          {tools.map(function (tool) {
+            return (
+              <button key={tool.tab} className="hub-card" onClick={function () { onGo(tool.tab); }}>
+                <span className="hub-ico"><Ico kind={tool.icon} /></span>
+                <span>{tool.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button className="btn ghost full" onClick={onClose}>{tr('close')}</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- PRINT-ONLY CUSTOMER LIST (PDF export) ----------
+function PrintSheet({ lang, state }) {
+  const tr = function (k) { return t(lang, k); };
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const totals = dashboardTotals(state);
+  return (
+    <div className="print-sheet">
+      <h2>{bizNameFor(state, lang)} — {tr('printTitle')}</h2>
+      <p>{fmtDate(todayISO())} · {tr('totalCustomers')}: {(state.customers || []).length}</p>
+      <table>
+        <thead>
+          <tr><th>{tr('name')}</th><th>{tr('phone')}</th><th>{tr('balance')}</th></tr>
+        </thead>
+        <tbody>
+          {(state.customers || []).map(function (c) {
+            const bal = customerTotals(state.entries, c.id).balance;
+            return (
+              <tr key={c.id}>
+                <td>{c.name}</td>
+                <td>{c.phone || ''}</td>
+                <td>{fmtMoney(bal, cur)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p>{tr('leneHain')}: {fmtMoney(totals.totalUdhaar, cur)} · {tr('deneHain')}: {fmtMoney(totals.totalDena, cur)}</p>
+    </div>
+  );
+}
+
+// ---------- VISITING CARDS GENERATOR ----------
+const CARD_THEMES = [
+  { id: 'blue', labelKey: 'themeBlue', from: '#2563EB', to: '#1E40AF', accent: '#BFDBFE' },
+  { id: 'emerald', labelKey: 'themeEmerald', from: '#059669', to: '#065F46', accent: '#A7F3D0' },
+  { id: 'slate', labelKey: 'themeSlate', from: '#1C1C1E', to: '#334155', accent: '#CBD5E1' },
+  { id: 'purple', labelKey: 'themePurple', from: '#635BFF', to: '#6D28D9', accent: '#DDD6FE' },
+];
+
+// Draw the visiting card manually on canvas (no html2canvas dependency).
+// Returns a Promise<Blob> (PNG, 1050x600).
+function drawVisitingCardPNG(theme, data) {
+  return new Promise(function (resolve) {
+    try {
+      const W = 1050, H = 600;
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      if (!ctx) { resolve(null); return; }
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, theme.from);
+      grad.addColorStop(1, theme.to);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+      // Soft decorative circles.
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(920, 90, 180, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(90, 520, 140, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      // Shop illustration (simple vector storefront, right side).
+      const sx = 700, sy = 150;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillRect(sx, sy + 90, 260, 190);
+      ctx.fillStyle = theme.to;
+      ctx.fillRect(sx, sy + 90, 260, 14);
+      // Awning stripes.
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#FFFFFF' : theme.accent;
+        ctx.fillRect(sx + i * 52, sy + 40, 52, 52);
+        ctx.beginPath(); ctx.arc(sx + i * 52 + 26, sy + 92, 26, 0, Math.PI); ctx.fill();
+      }
+      ctx.fillStyle = theme.from;
+      ctx.fillRect(sx + 100, sy + 190, 60, 90);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(sx + 20, sy + 150, 60, 60);
+      ctx.fillRect(sx + 180, sy + 150, 60, 60);
+      // Texts (left side).
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 54px system-ui, sans-serif';
+      wrapText(ctx, data.name || '', 60, 130, 600, 62);
+      ctx.font = '600 30px system-ui, sans-serif';
+      ctx.fillStyle = theme.accent;
+      ctx.fillText(data.typeLabel || '', 60, 210);
+      ctx.font = '34px system-ui, sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      if (data.owner) ctx.fillText(data.owner, 60, 300);
+      if (data.phone) ctx.fillText(data.phone, 60, 350);
+      if (data.address) {
+        ctx.font = '28px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        wrapText(ctx, data.address, 60, 400, 600, 34);
+      }
+      // Watermark.
+      ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.textAlign = 'right';
+      ctx.fillText('Hisab Khata', W - 40, H - 30);
+      ctx.textAlign = 'left';
+      if (c.toBlob) {
+        c.toBlob(function (blob) { resolve(blob); }, 'image/png');
+      } else {
+        resolve(null);
+      }
+    } catch (e) { resolve(null); }
+  });
+}
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  let line = '';
+  let cy = y;
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, cy);
+      line = w;
+      cy += lineHeight;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, x, cy);
+}
+
+function VisitingCardsView({ lang, state, onBack, onSaveBusiness, onToast }) {
+  const tr = function (k) { return t(lang, k); };
+  const b = activeBusiness(state) || {};
+  const [themeIdx, setThemeIdx] = useState(0);
+  const [name, setName] = useState(b.name || '');
+  const [owner, setOwner] = useState(b.owner || '');
+  const [phone, setPhone] = useState(b.phone || '');
+  const [address, setAddress] = useState(b.address || '');
+  const [type, setType] = useState(b.type || 'typeGeneralStore');
+  const theme = CARD_THEMES[themeIdx];
+  const typeLabel = tr(type) || '';
+
+  function cardData() {
+    return { name: name, owner: owner, phone: phone, address: address, typeLabel: typeLabel };
+  }
+
+  function saveEdits() {
+    onSaveBusiness({ name: name, owner: owner, phone: phone, address: address, type: type });
+  }
+
+  function onDownload() {
+    saveEdits();
+    drawVisitingCardPNG(theme, cardData()).then(function (blob) {
+      if (!blob) { onToast(tr('cardDownloaded')); return; }
+      downloadBlob(blob, 'hisab-khata-visiting-card.png');
+      onToast(tr('cardDownloaded'));
+    });
+  }
+
+  function onShare() {
+    saveEdits();
+    drawVisitingCardPNG(theme, cardData()).then(function (blob) {
+      if (blob && navigator.share) {
+        try {
+          const file = new File([blob], 'hisab-khata-visiting-card.png', { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            navigator.share({ files: [file], title: APP_NAME }).then(
+              function () { onToast(tr('cardShared')); },
+              function () { /* dismissed */ });
+            return;
+          }
+        } catch (e) { /* fall through to wa.me */ }
+      }
+      const text = (name || '') + ' — ' + typeLabel
+        + (owner ? '\n' + owner : '') + (phone ? '\n' + phone : '')
+        + (address ? '\n' + address : '') + '\n' + APP_URL;
+      openWa(text);
+      onToast(tr('cardShared'));
+    });
+  }
+
+  const previewStyle = {
+    background: 'linear-gradient(135deg, ' + theme.from + ', ' + theme.to + ')',
+  };
+
+  return (
+    <div className="vcard3">
+      <button className="btn ghost" onClick={onBack}>← {tr('back')}</button>
+      <div className="section-title">{tr('visitingCards')}</div>
+      <div className="vcard-preview" style={previewStyle}>
+        <div className="vcard-preview-shop">
+          <svg viewBox="0 0 120 90" width="86" height="64" aria-hidden="true">
+            <rect x="6" y="34" width="108" height="52" fill="rgba(255,255,255,0.92)" />
+            <rect x="6" y="34" width="108" height="6" fill={theme.to} />
+            <rect x="6" y="14" width="22" height="20" fill="#FFFFFF" />
+            <rect x="28" y="14" width="22" height="20" fill={theme.accent} />
+            <rect x="50" y="14" width="22" height="20" fill="#FFFFFF" />
+            <rect x="72" y="14" width="22" height="20" fill={theme.accent} />
+            <rect x="94" y="14" width="22" height="20" fill="#FFFFFF" />
+            <rect x="50" y="56" width="20" height="30" fill={theme.from} />
+            <rect x="14" y="48" width="20" height="18" fill="rgba(255,255,255,0.85)" />
+            <rect x="86" y="48" width="20" height="18" fill="rgba(255,255,255,0.85)" />
+          </svg>
+        </div>
+        <div className="vcard-preview-text">
+          <div className="vcard-preview-name">{name || tr('defaultBusinessName')}</div>
+          <div className="vcard-preview-type">{typeLabel}</div>
+          {owner ? <div className="vcard-preview-line">{owner}</div> : null}
+          {phone ? <div className="vcard-preview-line">{phone}</div> : null}
+          {address ? <div className="vcard-preview-line small">{address}</div> : null}
+        </div>
+        <div className="vcard-watermark">Hisab Khata</div>
+      </div>
+      <div className="theme-swipe">
+        <button className="theme-arrow" onClick={function () { setThemeIdx((themeIdx + CARD_THEMES.length - 1) % CARD_THEMES.length); }}>
+          <Ico kind="chevronLeft" />
+        </button>
+        <div className="theme-dots">
+          {CARD_THEMES.map(function (th, i) {
+            return (
+              <button key={th.id} className={i === themeIdx ? 'theme-dot active' : 'theme-dot'}
+                style={{ background: th.from }}
+                onClick={function () { setThemeIdx(i); }}
+                aria-label={tr(th.labelKey)} />
+            );
+          })}
+        </div>
+        <button className="theme-arrow" onClick={function () { setThemeIdx((themeIdx + 1) % CARD_THEMES.length); }}>
+          <Ico kind="chevronRight" />
+        </button>
+      </div>
+      <div className="theme-name">{tr('cardThemes')}: {tr(theme.labelKey)}</div>
+
+      <div className="form-card">
+        <div className="section-title">{tr('cardFormTitle')}</div>
+        <label className="lbl">{tr('businessName')}</label>
+        <input className="input" value={name} placeholder={tr('businessNamePlaceholder')}
+          onChange={function (e) { setName(e.target.value); }} />
+        <label className="lbl">{tr('ownerName')}</label>
+        <input className="input" value={owner} placeholder={tr('ownerNamePlaceholder')}
+          onChange={function (e) { setOwner(e.target.value); }} />
+        <label className="lbl">{tr('phone')}</label>
+        <input className="input" value={phone} placeholder={tr('phoneOptional')} inputMode="tel"
+          onChange={function (e) { setPhone(e.target.value); }} />
+        <label className="lbl">{tr('businessAddress')}</label>
+        <input className="input" value={address} placeholder={tr('addressPlaceholder')}
+          onChange={function (e) { setAddress(e.target.value); }} />
+        <label className="lbl">{tr('businessType')}</label>
+        <select className="input" value={type} onChange={function (e) { setType(e.target.value); }}>
+          {['typeGeneralStore', 'typeKiranaShop', 'typeMobile', 'typeClothing', 'typePharmacy', 'typeOther'].map(function (k) {
+            return <option key={k} value={k}>{tr(k)}</option>;
+          })}
+        </select>
+      </div>
+
+      <div className="vcard-actions">
+        <button className="btn primary pill-btn" onClick={onDownload}>
+          <Ico kind="download" /> {tr('cardDownload')}
+        </button>
+        <button className="btn ghost pill-btn" onClick={onShare}>
+          <Ico kind="share" /> {tr('cardShare')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- APP SHELL ----------
+export default function App() {
+  const [state, setState] = useState(function () { return loadState(ls); });
+  const [tab, setTab] = useState('dashboard');
+  const [customerId, setCustomerId] = useState(null);
+  const [bcId, setBcId] = useState(null);
+  const [bcTabId, setBcTabId] = useState(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const [toast, setToast] = useState('');
+  const [showPrivacy, setShowPrivacy] = useState(false);
+  const [showCard, setShowCard] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [showNewBusiness, setShowNewBusiness] = useState(false);
+  const [bizMenuOpen, setBizMenuOpen] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [pendingGoogle, setPendingGoogle] = useState(null);
+
+  const lang = (state.settings && state.settings.lang) || 'ur';
+  const cur = (state.settings && state.settings.currency) || 'PKR';
+  const tr = function (key) { return t(lang, key); };
+  const welcomed = !!(state.settings && state.settings.welcomed);
+
+  // Refs for the Google-auth callback (reads latest state/lang without
+  // re-subscribing the effect). Declared AFTER lang (TDZ otherwise).
+  const googleSeen = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
+  useEffect(function () {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  useEffect(function () {
+    if (ls) saveState(ls, state);
+  }, [state]);
+
+  useEffect(function () {
+    if (!toast) return;
+    const id = setTimeout(function () { setToast(''); }, 2600);
+    return function () { clearTimeout(id); };
+  }, [toast]);
+
+  // Google auth: resolve redirect + subscribe to auth-state changes.
+  // Runs once on mount; failures never touch local data.
+  useEffect(function () {
+    let unsub = function () {};
+    try {
+      unsub = watchGoogleUser(function (g) {
+        if (!g) {
+          // Signed out elsewhere (or session expired) after a Google
+          // session was seen this launch: drop back to local mode.
+          // The initial null (no session yet) is ignored.
+          if (googleSeen.current) {
+            googleSeen.current = false;
+            setState(function (prev) {
+              const next = JSON.parse(JSON.stringify(prev));
+              signOutToLocal(next);
+              return next;
+            });
+            setToast(t(langRef.current, 'googleSignedOut'));
+          }
+          return;
+        }
+        googleSeen.current = true;
+        const curUser = (stateRef.current.settings && stateRef.current.settings.user) || {};
+        if (curUser.authMode === 'google' && curUser.googleUid === g.uid) {
+          // Already linked: keep photo/email fresh, no prompt.
+          setState(function (prev) {
+            const next = JSON.parse(JSON.stringify(prev));
+            applyGoogleUser(next, g, false);
+            return next;
+          });
+        } else if (curUser.authMode !== 'google') {
+          // First link: ask whether to adopt the Google name or keep local.
+          setPendingGoogle(g);
+        }
+      });
+    } catch (e) { /* Firebase unavailable: local mode continues */ }
+    return function () { try { unsub(); } catch (e) { /* ignore */ } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function update(fn) {
+    setState(function (prev) {
+      const next = JSON.parse(JSON.stringify(prev));
+      fn(next);
+      return next;
+    });
+  }
+
+  function setLang(l) {
+    update(function (s) { s.settings.lang = l; });
+  }
+
+  const committees = state.committees || [];
+  const bcTab = committees.find(function (b) { return b.id === bcTabId; }) || committees[0] || null;
+
+  function updateCommittee(id, fn) {
+    update(function (s) {
+      const b = (s.committees || []).find(function (x) { return x.id === id; });
+      if (b) fn(b);
+    });
+  }
+
+  function goTab(tb) {
+    setHubOpen(false);
+    setCustomerId(null);
+    setBcId(null);
+    setShowPrivacy(false);
+    setShowCard(false);
+    setTab(tb === 'backup' ? 'profile' : tb);
+  }
+
+  // ---- Welcome / local profile ----
+  function finishLocal(name, shop) {
+    update(function (s) {
+      s.settings.welcomed = true;
+      if (name && name.trim()) s.settings.user.userName = name.trim();
+      if (shop && shop.trim()) updateBusinessInfo(s, { name: shop.trim() });
+    });
+  }
+
+  // ---- Google connect / sign-out ----
+  function connectGoogle() {
+    if (!isFirebaseConfigured()) { setToast(tr('firebaseNotSet')); return; }
+    setSigningIn(true);
+    signInWithGoogle().then(function () {
+      setSigningIn(false);
+      // Redirect flow: the signed-in user arrives via watchGoogleUser.
+    }).catch(function () {
+      setSigningIn(false);
+      setToast(tr('googleFailed'));
+    });
+  }
+
+  function adoptGoogle(adoptName) {
+    const g = pendingGoogle;
+    setPendingGoogle(null);
+    if (!g) return;
+    update(function (s) {
+      applyGoogleUser(s, g, adoptName);
+      s.settings.welcomed = true;
+    });
+    setToast(tr('googleSignedIn'));
+  }
+
+  function doSignOut() {
+    signOutGoogle().catch(function () { /* session already gone */ }).finally(function () {
+      update(function (s) { signOutToLocal(s); });
+      setToast(tr('googleSignedOut'));
+    });
+  }
+
+  function onAvatar(file) {
+    compressAvatar(file).then(function (b64) {
+      if (!b64) return;
+      update(function (s) { s.settings.user.avatarBase64 = b64; });
+      setToast(tr('photoUpdated'));
+    });
+  }
+
+  function saveProfile(patch) {
+    update(function (s) {
+      if (patch.userName !== undefined) s.settings.user.userName = String(patch.userName || '').trim();
+      updateBusinessInfo(s, patch);
+    });
+    setToast(tr('profileSaved'));
+  }
+
+  function refreshData() {
+    if (ls) setState(loadState(ls));
+    setToast(tr('refreshed'));
+  }
+
+  const pinOn = !!(state.settings && state.settings.pinEnabled && state.settings.pinHash);
+
+  if (!welcomed) {
+    return (
+      <div className="app">
+        <WelcomeView lang={lang} signingIn={signingIn} onGoogle={connectGoogle} onLocal={finishLocal} />
+        {pendingGoogle && (
+          <GoogleAdoptModal lang={lang} g={pendingGoogle} onPick={adoptGoogle} />
+        )}
+        {toast && <div className="toast">{toast}</div>}
+      </div>
+    );
+  }
+
+  if (pinOn && !unlocked) {
+    return (
+      <PinLock
+        lang={lang}
+        onUnlock={function (pin) {
+          if (pinMatches(pin, state.settings.pinHash)) { setUnlocked(true); return ''; }
+          return tr('pinWrong');
+        }}
+        onForgot={function () {
+          if (window.confirm(tr('forgotPinConfirm'))) {
+            if (ls) ls.removeItem('silkyline-khata-v1');
+            setState(emptyState());
+            setUnlocked(false);
+            setToast(tr('dataWiped'));
+          }
+        }}
+      />
+    );
+  }
+
+  const selected = state.customers.find(function (c) { return c.id === customerId; }) || null;
+  const bcSelected = (state.committees || []).find(function (b) { return b.id === bcId; }) || null;
+  const inDetail = !!(selected || bcSelected || showPrivacy || showCard);
+  const businesses = (state.settings && state.settings.businesses) || [];
+  const activeBiz = activeBusiness(state);
+
+  return (
+    <div className="app">
+      <header className="topbar-v3">
+        <div className="biz-switcher">
+          <button className="biz-btn" onClick={function () { setBizMenuOpen(!bizMenuOpen); }}>
+            <span className="inline-ico"><Ico kind="store" /></span>
+            <span className="biz-name">{bizNameFor(state, lang)}</span>
+            <span className="inline-ico"><Ico kind="chevronDown" /></span>
+          </button>
+          {bizMenuOpen && (
+            <div className="biz-menu">
+              <div className="biz-menu-title">{tr('switchBusiness')}</div>
+              {businesses.map(function (b) {
+                return (
+                  <button key={b.id} className={activeBiz && b.id === activeBiz.id ? 'biz-item active' : 'biz-item'}
+                    onClick={function () {
+                      update(function (s) { switchBusiness(s, b.id); });
+                      setBizMenuOpen(false);
+                      setCustomerId(null);
+                      setBcId(null);
+                      setBcTabId(null);
+                    }}>
+                    {b.id === activeBiz.id ? '✓ ' : ''}{b.name || tr('defaultBusinessName')}
+                  </button>
+                );
+              })}
+              <button className="biz-item add" onClick={function () {
+                setBizMenuOpen(false);
+                setShowNewBusiness(true);
+              }}>
+                <Ico kind="plus" /> {tr('addBusiness')}
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="topbar-right">
+          <div className="lang-toggle" role="group" aria-label={tr('language')}>
+            <button className={lang === 'ur' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('ur'); }} aria-label="Urdu">اردو</button>
+            <button className={lang === 'ro' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('ro'); }} aria-label="Roman Urdu">Roman</button>
+            <button className={lang === 'en' ? 'lang-seg active' : 'lang-seg'} onClick={function () { setLang('en'); }} aria-label="English">EN</button>
+          </div>
+          <button className="icon-btn dark" title={tr('refresh')} onClick={refreshData}>
+            <Ico kind="rotate" />
+          </button>
+        </div>
+      </header>
+
+      <main className="main">
+        {showPrivacy ? (
+          <PrivacyView lang={lang} onClose={function () { setShowPrivacy(false); }} />
+        ) : showCard ? (
+          <VisitingCardsView
+            lang={lang}
+            state={state}
+            onBack={function () { setShowCard(false); }}
+            onSaveBusiness={function (patch) { saveProfile(patch); }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : selected ? (
+          <CustomerLedger
+            lang={lang}
+            state={state}
+            customer={selected}
+            onBack={function () { setCustomerId(null); }}
+            onAddEntry={function (draft) {
+              update(function (s) { s.entries.push(buildEntry(draft, selected.id)); });
+              setToast(tr('entrySaved'));
+            }}
+            onDeleteEntry={function (entryId) {
+              if (window.confirm(tr('deleteEntry'))) {
+                update(function (s) { softDeleteEntry(s, entryId); });
+                setToast(tr('entryDeleted'));
+              }
+            }}
+            onDeleteCustomer={function () {
+              if (window.confirm(tr('deleteCustomer') + '\n' + tr('deleteCustomerWarn'))) {
+                update(function (s) { softDeleteCustomer(s, selected.id); });
+                setCustomerId(null);
+                setToast(tr('customerDeleted'));
+              }
+            }}
+          />
+        ) : bcSelected ? (
+          <BCDetail
+            lang={lang}
+            bc={bcSelected}
+            cur={cur}
+            business={state.settings.businessName}
+            onBack={function () { setBcId(null); }}
+            onUpdate={function (fn) { updateCommittee(bcSelected.id, fn); }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : tab === 'members' ? (
+          <MembersTab
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onPickBc={function (id) { setBcTabId(id); }}
+            onUpdate={function (fn) { if (bcTab) updateCommittee(bcTab.id, fn); }}
+            onGoBc={function () { setTab('bc'); }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : tab === 'draw' ? (
+          <DrawTab
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onPickBc={function (id) { setBcTabId(id); }}
+            onUpdate={function (fn) { if (bcTab) updateCommittee(bcTab.id, fn); }}
+            onGoBc={function () { setTab('bc'); }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : tab === 'history' ? (
+          <HistoryTab
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onPickBc={function (id) { setBcTabId(id); }}
+            onGoBc={function () { setTab('bc'); }}
+          />
+        ) : tab === 'cashbook' ? (
+          <CashbookView
+            lang={lang}
+            state={state}
+            onBack={function () { setTab('dashboard'); }}
+            onAdd={function (rec) {
+              update(function (s) { s.cashbook.push(rec); });
+              setToast(tr('cashSaved'));
+            }}
+            onDelete={function (id) {
+              if (window.confirm(tr('deleteEntry'))) {
+                update(function (s) { softDeleteCashbook(s, id); });
+                setToast(tr('cashDeleted'));
+              }
+            }}
+          />
+        ) : tab === 'wasooli' ? (
+          <WasooliView
+            lang={lang}
+            state={state}
+            onBack={function () { setTab('dashboard'); }}
+            onOpen={function (id) { setCustomerId(id); }}
+          />
+        ) : tab === 'bc' ? (
+          <BCView
+            lang={lang}
+            state={state}
+            onBack={function () { setTab('dashboard'); }}
+            onOpen={function (id) { setBcId(id); }}
+            onCreate={function (draft) {
+              update(function (s) { s.committees.push(buildCommittee(draft)); });
+              setToast(tr('bcCreated'));
+            }}
+          />
+        ) : tab === 'profile' ? (
+          <ProfileView
+            lang={lang}
+            state={state}
+            onLang={setLang}
+            onCurrency={function (c) { update(function (s) { s.settings.currency = c; }); }}
+            onSetPin={function (pin) {
+              update(function (s) { s.settings.pinHash = hashPin(pin); s.settings.pinEnabled = true; });
+              setUnlocked(true);
+              setToast(tr('pinSet'));
+            }}
+            onRemovePin={function () {
+              update(function (s) { s.settings.pinHash = null; s.settings.pinEnabled = false; });
+              setToast(tr('pinRemoved'));
+            }}
+            onExport={function () {
+              const json = JSON.stringify(buildExport(state), null, 2);
+              const filename = 'hisab-khata-backup-' + todayISO() + '.json';
+              if (typeof window !== 'undefined' && window.KhataBridge && window.KhataBridge.saveBackup) {
+                window.KhataBridge.saveBackup(json, filename);
+                setToast(tr('exportDone'));
+                return;
+              }
+              const blob = new Blob([json], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = filename;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+              setToast(tr('exportDone'));
+            }}
+            onImport={function (obj) {
+              const err = validateImport(obj);
+              if (err) { setToast(tr(err)); return; }
+              if (!window.confirm(tr('importConfirm'))) return;
+              const s = emptyState();
+              s.customers = obj.customers;
+              s.entries = obj.entries;
+              s.cashbook = obj.cashbook;
+              s.committees = Array.isArray(obj.committees) ? obj.committees : [];
+              if (obj.settings && typeof obj.settings === 'object') {
+                s.settings = Object.assign({}, s.settings, obj.settings);
+              }
+              ensureProfiles(s);
+              const hasData = s.customers.length > 0 || s.entries.length > 0
+                || s.cashbook.length > 0 || s.committees.length > 0;
+              if (hasData) s.settings.welcomed = true;
+              setState(s);
+              setCustomerId(null);
+              setTab('dashboard');
+              setToast(tr('importDone'));
+            }}
+            onClearData={function () {
+              if (ls) ls.removeItem('silkyline-khata-v1');
+              setState(emptyState());
+              setUnlocked(false);
+              setCustomerId(null);
+              setTab('dashboard');
+              setToast(tr('dataWiped'));
+            }}
+            onShowPrivacy={function () { setShowPrivacy(true); }}
+            onShowCard={function () { setShowCard(true); }}
+            onGoTab={goTab}
+            onConnectGoogle={connectGoogle}
+            onSignOut={doSignOut}
+            onAvatar={onAvatar}
+            onSaveProfile={saveProfile}
+            onRestoreDeleted={function (id) {
+              update(function (s) { restoreDeleted(s, id); });
+              setToast(tr('restored'));
+            }}
+            onPurgeDeleted={function (id) {
+              update(function (s) { purgeDeleted(s, id); });
+              setToast(tr('deletedForever'));
+            }}
+            onToast={function (msg) { setToast(msg); }}
+          />
+        ) : (
+          <Dashboard
+            lang={lang}
+            state={state}
+            bc={bcTab}
+            onOpenCustomer={function (id) { setCustomerId(id); }}
+            onGoTab={goTab}
+          />
+        )}
+      </main>
+
+      {!inDetail && tab === 'dashboard' && (
+        <button className="sticky-add" onClick={function () { setShowAddCustomer(true); }}>
+          <Ico kind="userPlus" /> {tr('addCustomer')}
+        </button>
+      )}
+
+      {!inDetail && (
+        <nav className="floatnav">
+          <button className={hubOpen ? 'hub-fab open' : 'hub-fab'}
+            onClick={function () { setHubOpen(!hubOpen); }} aria-label={tr('hub')}>
+            <Ico kind={hubOpen ? 'x' : 'menu'} />
+            <span>{hubOpen ? tr('close') : tr('hub')}</span>
+          </button>
+          <div className="float-pill">
+            <button className={tab === 'dashboard' ? 'float-tab active' : 'float-tab'}
+              onClick={function () { goTab('dashboard'); }}>
+              <Ico kind="filePlus" /> {tr('navKhata')}
+            </button>
+            <button className={tab === 'profile' ? 'float-tab active' : 'float-tab'}
+              onClick={function () { goTab('profile'); }}>
+              <Ico kind="user" /> {tr('navProfile')}
+            </button>
+          </div>
+        </nav>
+      )}
+
+      <HubDrawer lang={lang} open={hubOpen}
+        onClose={function () { setHubOpen(false); }} onGo={goTab} />
+
+      {showAddCustomer && (
+        <AddCustomerModal lang={lang}
+          onClose={function () { setShowAddCustomer(false); }}
+          onSave={function (name, phone) {
+            update(function (s) {
+              s.customers.push({ id: newId(), name: name, phone: phone || '', createdAt: Date.now() });
+            });
+            setShowAddCustomer(false);
+            setToast(tr('customerAdded'));
+          }} />
+      )}
+
+      {showNewBusiness && (
+        <NewBusinessModal lang={lang}
+          onClose={function () { setShowNewBusiness(false); }}
+          onSave={function (name) {
+            update(function (s) { createBusiness(s, { name: name }); });
+            setShowNewBusiness(false);
+            setCustomerId(null);
+            setBcId(null);
+            setBcTabId(null);
+            setToast(tr('profileSaved'));
+          }} />
+      )}
+
+      {pendingGoogle && (
+        <GoogleAdoptModal lang={lang} g={pendingGoogle} onPick={adoptGoogle} />
+      )}
+
+      <PrintSheet lang={lang} state={state} />
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+// ---------- GOOGLE LINK PROMPT (adopt Google name or keep local) ----------
+function GoogleAdoptModal({ lang, g, onPick }) {
   const tr = function (k) { return t(lang, k); };
   return (
-    <div className="card">
-      <button className="btn ghost" onClick={onClose}>← {tr('back')}</button>
-      <div className="vcard">
-        <div className="vcard-logo">H</div>
-        <div className="vcard-name">{business}</div>
-        <div className="vcard-sub">{lang === 'ur' ? tr('appName') : APP_NAME}</div>
-        <div className="vcard-line"><span className="inline-ico"><Ico kind="mail" /></span>silkylineai@gmail.com</div>
-        <div className="vcard-line">{tr('tagline')}</div>
+    <div className="modal-overlay">
+      <div className="modal-card">
+        <div className="modal-title">{tr('googleSignedIn')}</div>
+        <p className="muted-text">{tr('googleNamePrompt')}</p>
+        <div className="card muted">
+          <div className="row-name">{g.displayName || ''}</div>
+          <div className="row-sub">{g.email || ''}</div>
+        </div>
+        <div className="row-actions">
+          <button className="btn primary" onClick={function () { onPick(true); }}>
+            {tr('useGoogleName')}
+          </button>
+          <button className="btn ghost" onClick={function () { onPick(false); }}>
+            {tr('keepMyName')}
+          </button>
+        </div>
       </div>
     </div>
   );

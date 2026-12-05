@@ -50,6 +50,7 @@ function seedState() {
   const s = emptyState();
   s.settings.lang = 'en';
   s.settings.currency = 'PKR';
+  s.settings.welcomed = true; // v3: skip the first-launch welcome screen
   s.customers = [{ id: 'c1', name: 'Ahmed Store Customer', phone: '03001234567', createdAt: 1 }];
   s.entries = [
     buildEntry({ type: 'udhaar', category: 'kirana', item: 'Chawal', qty: '2', rate: '500', date: '2026-12-05', note: '' }, 'c1'),
@@ -84,8 +85,19 @@ async function loadDom(seedJson) {
 function findBtn(doc, pred) {
   return Array.from(doc.querySelectorAll('button')).find(pred);
 }
-function navBtn(doc, label) {
-  return findBtn(doc, (b) => b.classList.contains('navbtn') && b.textContent.includes(label));
+// v3 navigation: Hub drawer (.hub-fab opens it, .hub-card picks a tool) and
+// the floating pill bar (.float-tab) for Khata / Profile.
+async function hubGo(doc, label) {
+  doc.querySelector('.hub-fab').click();
+  await sleep(400); // jsdom: React flushes the drawer render on the next tick
+  const card = Array.from(doc.querySelectorAll('.hub-card')).find((b) => b.textContent.includes(label));
+  assert(!!card, 'Hub has a ' + label + ' tool');
+  if (card) card.click();
+}
+function pillTab(doc, label) {
+  const tab = Array.from(doc.querySelectorAll('.float-tab')).find((b) => b.textContent.includes(label));
+  assert(!!tab, 'pill bar has a ' + label + ' tab');
+  if (tab) tab.click();
 }
 
 const { dom, errors } = await loadDom(seedState());
@@ -94,66 +106,29 @@ assert(doc.getElementById('root').children.length > 0, 'app mounts in English mo
 assert(errors.length === 0, 'no JS errors on load (got: ' + errors.join('; ') + ')');
 assert(doc.documentElement.dir === 'ltr', 'dir=ltr in English mode');
 
+// Dashboard (v3): summary cards read "You will get / You will give"
 assertClean(doc.body.textContent, 'Dashboard (English)');
-assert(doc.body.textContent.includes('Total Receivable'), 'dashboard shows Total Receivable');
-assert(doc.body.textContent.includes('Total Payable'), 'dashboard shows Total Payable');
-assert(doc.body.textContent.includes('Committee & Ledger Manager'), 'tagline is Committee & Ledger Manager');
-assert(doc.body.textContent.includes('Rice'), 'kirana preset shows as Rice, not Chawal');
-assert(!doc.body.textContent.includes('Chawal'), 'no Chawal visible on dashboard');
+assert(doc.body.textContent.includes('You will get'), 'dashboard shows You will get');
+assert(doc.body.textContent.includes('You will give'), 'dashboard shows You will give');
+assert(doc.body.textContent.includes('Customers owe you'), 'dashboard shows Customers owe you');
+assert(doc.querySelectorAll('.sum-card').length === 2, '2 summary cards');
+assert(doc.querySelector('.sum-card.rose'), 'Receivable card is rose tint');
+assert(doc.querySelector('.sum-card.mint'), 'Payable card is mint tint');
+assert(doc.body.textContent.includes('December Committee'), 'BC strip shows the active committee');
+assert(doc.body.textContent.includes('Ahmed Store Customer'), 'customer row on dashboard');
+assert(doc.querySelector('.cust-row .avatar.sq'), 'customer row has initials avatar');
+assert(doc.querySelector('.sticky-add'), 'sticky + Add Customer button present');
+assert(doc.querySelector('.hub-fab'), 'Hub FAB present');
+assert(doc.querySelectorAll('.float-tab').length === 2, 'pill bar has Khata + Profile');
 
-// Members tab + payment receipt modal
-navBtn(doc, 'Members').click();
-await sleep(400);
-doc = dom.window.document;
-assertClean(doc.body.textContent, 'Members tab (English)');
-assert(doc.body.textContent.includes('Committee Status'), 'member cards show Committee Status');
-const badgeBtns = Array.from(doc.querySelectorAll('.badge-btn'));
-assert(badgeBtns.length === 3, '3 installment toggle badges');
-badgeBtns[0].click();
-await sleep(400);
-doc = dom.window.document;
-const aliCard = Array.from(doc.querySelectorAll('.member-card')).find((c) => c.textContent.includes('Ali'));
-const receiptBtn = Array.from(aliCard.querySelectorAll('button')).find((b) => b.textContent.includes('View Receipt'));
-receiptBtn.click();
-await sleep(400);
-doc = dom.window.document;
-assert(doc.querySelector('.receipt-overlay'), 'receipt modal opens');
-assertClean(doc.querySelector('.receipt-overlay').textContent, 'Payment receipt modal (English)');
-assert(doc.querySelector('.receipt-print-card').textContent.includes('Committee Received') === false, 'payment receipt is not a winner receipt');
-findBtn(doc, (b) => b.textContent.trim() === 'Close').click();
-await sleep(300);
-doc = dom.window.document;
-
-// Lucky Draw tab (wheel hub must not say BC in English)
-navBtn(doc, 'Lucky Draw').click();
-await sleep(400);
-doc = dom.window.document;
-assertClean(doc.body.textContent, 'Lucky Draw tab (English)');
-assert(doc.querySelector('.wheel-hub') && doc.querySelector('.wheel-hub').textContent.trim() === 'Draw', 'wheel hub reads Draw in English');
-
-// History tab
-navBtn(doc, 'History').click();
-await sleep(400);
-doc = dom.window.document;
-assertClean(doc.body.textContent, 'History tab (English)');
-
-// Dashboard again -> Khata view via Quick Action, then entry form dropdown
-navBtn(doc, 'Dashboard').click();
-await sleep(400);
-doc = dom.window.document;
-findBtn(doc, (b) => b.classList.contains('qa-btn') && b.textContent.includes('New Ledger Entry')).click();
-await sleep(400);
-doc = dom.window.document;
-assertClean(doc.body.textContent, 'Khata view (English)');
-assert(doc.body.textContent.includes('Ledger'), 'Khata view is titled Ledger in English');
-// Open the customer ledger, then the entry form, and check its dropdown
-const custRow = Array.from(doc.querySelectorAll('button.rowcard')).find((b) => b.textContent.includes('Ahmed Store Customer'));
-assert(!!custRow, 'customer row present in Ledger view');
-custRow.click();
+// Customer ledger: Rice, not Chawal
+doc.querySelector('.cust-row').click();
 await sleep(400);
 doc = dom.window.document;
 assertClean(doc.body.textContent, 'Customer ledger (English)');
 assert(doc.body.textContent.includes('Total Receivable'), 'ledger shows Total Receivable');
+assert(doc.body.textContent.includes('Rice'), 'kirana preset shows as Rice, not Chawal');
+assert(!doc.body.textContent.includes('Chawal'), 'no Chawal visible in ledger');
 const addEntryBtn = findBtn(doc, (b) => b.textContent.includes('New Entry'));
 assert(!!addEntryBtn, 'ledger has + New Entry button');
 if (addEntryBtn) {
@@ -177,25 +152,57 @@ if (addEntryBtn) {
   doc = dom.window.document;
 }
 
-// Wasooli -> Collections, via Quick Action
-navBtn(doc, 'Dashboard').click();
+// Members tab + payment receipt modal (via Hub)
+await hubGo(doc, 'Members');
 await sleep(400);
 doc = dom.window.document;
-findBtn(doc, (b) => b.classList.contains('qa-btn') && b.textContent.includes('Collections')).click();
+assertClean(doc.body.textContent, 'Members tab (English)');
+assert(doc.body.textContent.includes('Committee Status'), 'member cards show Committee Status');
+const badgeBtns = Array.from(doc.querySelectorAll('.badge-btn'));
+assert(badgeBtns.length === 3, '3 installment toggle badges');
+badgeBtns[0].click();
+await sleep(400);
+doc = dom.window.document;
+const aliCard = Array.from(doc.querySelectorAll('.member-card')).find((c) => c.textContent.includes('Ali'));
+const receiptBtn = Array.from(aliCard.querySelectorAll('button')).find((b) => b.textContent.includes('View Receipt'));
+receiptBtn.click();
+await sleep(400);
+doc = dom.window.document;
+assert(doc.querySelector('.receipt-overlay'), 'receipt modal opens');
+assertClean(doc.querySelector('.receipt-overlay').textContent, 'Payment receipt modal (English)');
+assert(doc.querySelector('.receipt-print-card').textContent.includes('Committee Received') === false, 'payment receipt is not a winner receipt');
+findBtn(doc, (b) => b.textContent.trim() === 'Close').click();
+await sleep(300);
+doc = dom.window.document;
+
+// Lucky Draw tab (wheel hub must not say BC in English)
+await hubGo(doc, 'Lucky Draw');
+await sleep(400);
+doc = dom.window.document;
+assertClean(doc.body.textContent, 'Lucky Draw tab (English)');
+assert(doc.querySelector('.wheel-hub') && doc.querySelector('.wheel-hub').textContent.trim() === 'Draw', 'wheel hub reads Draw in English');
+
+// History tab
+await hubGo(doc, 'History');
+await sleep(400);
+doc = dom.window.document;
+assertClean(doc.body.textContent, 'History tab (English)');
+
+// Collections (Wasooli) via Hub
+await hubGo(doc, 'Collections');
 await sleep(400);
 doc = dom.window.document;
 assertClean(doc.body.textContent, 'Collections view (English)');
 assert(doc.body.textContent.includes('People who owe you'), 'Collections view shows its subtitle');
 
-// Settings view via Quick Action
-navBtn(doc, 'Dashboard').click();
+// Profile tab via pill bar (replaces old Settings)
+pillTab(doc, 'Profile');
 await sleep(400);
 doc = dom.window.document;
-findBtn(doc, (b) => b.classList.contains('qa-btn') && b.textContent.trim() === 'Settings').click();
-await sleep(400);
-doc = dom.window.document;
-assertClean(doc.body.textContent, 'Settings view (English)');
+assertClean(doc.body.textContent, 'Profile view (English)');
+assert(doc.body.textContent.includes('Offline Local Profile'), 'profile shows local badge');
+assert(doc.body.textContent.includes('App version 3.0.0'), 'profile shows version 3.0.0');
 
 dom.window.close();
 if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
-console.log('All v2.1.1 English-purity checks passed.');
+console.log('en-purity Part B (v3) done');
