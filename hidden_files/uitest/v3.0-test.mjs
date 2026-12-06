@@ -1,4 +1,4 @@
-// Hisab Khata v3.0.1 — full redesign smoke checks (jsdom + vite preview).
+// Hisab Khata v3.0.2 — full redesign smoke checks (jsdom + vite preview).
 // Covers: first-launch welcome (local create + skip), dashboard (summary
 // cards, BC strip, customer list, search/filter/sort, sticky add), Hub
 // drawer (open/close + all 8 tools), Profile (header card, shortcuts,
@@ -6,10 +6,12 @@
 // canvas download guard), language switch ur/en/ro, soft-delete + restore,
 // business switcher partitioning, v2.1.2 migration regression (13-member
 // committee, identical balances), Firebase init with the real config
-// (no JS errors; no real sign-in attempted).
+// (no JS errors; no real sign-in attempted), popup login flow (v3.0.2:
+// signInWithPopup only, no signInWithRedirect in the login path).
 // Run: npx vite preview --port 8795 (from khata-app/) then
 //       node hidden_files/uitest/v3.0-test.mjs
 import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
 import {
   buildCommittee, buildEntry, customerTotals, dashboardTotals,
   emptyState, STORAGE_KEY,
@@ -54,6 +56,21 @@ function pillTab(doc, label) {
   const tab = Array.from(doc.querySelectorAll('.float-tab')).find((b) => b.textContent.includes(label));
   assert(!!tab, 'pill bar has a ' + label + ' tab');
   if (tab) tab.click();
+}
+
+// ---------- 0. Popup login flow (v3.0.2): static source checks ----------
+// Google Sign-In must use signInWithPopup; signInWithRedirect must not be
+// imported or called anywhere in the login path. (Comments may still
+// mention the name when explaining the removal, so the checks target the
+// import list and the call site, not the bare word.)
+{
+  const fbSrc = readFileSync('/home/hatch/workspace/khata-app/src/firebase.js', 'utf8');
+  assert(fbSrc.includes('await signInWithPopup(a, provider)'), 'login uses signInWithPopup');
+  assert(!fbSrc.includes('signInWithRedirect,'), 'signInWithRedirect is not imported');
+  assert(!fbSrc.includes('await signInWithRedirect('), 'signInWithRedirect is never called');
+  assert(fbSrc.includes('getRedirectResult(a)'), 'getRedirectResult kept as mount safety net');
+  assert(fbSrc.includes("authDomain: 'hisab-khata-898a2.firebaseapp.com'"),
+    'Firebase auth domain is the project handler (OAuth redirect URI is Firebase-owned, nothing malformed to fix)');
 }
 function clickLangSeg(doc, label) {
   const seg = Array.from(doc.querySelectorAll('.lang-toggle .lang-seg'))
@@ -274,9 +291,9 @@ const expectedC2 = customerTotals(v212state.entries, 'c2').balance;
   assert(doc.querySelector('.profile-card'), 'Profile header card renders');
   assert(doc.body.textContent.includes('آف لائن لوکل پروفائل'), 'local profile badge shows');
   assert(doc.querySelectorAll('.shortcut').length === 3, '3 profile shortcuts');
-  assert(doc.body.textContent.includes('ایپ ورژن 3.0.1'), 'version footer reads 3.0.1');
+  assert(doc.body.textContent.includes('ایپ ورژن 3.0.2'), 'version footer reads 3.0.2');
   assert(doc.querySelector('.helpline-btn'), 'WhatsApp Helpline button present');
-  // Support contacts (v3.0.1): fixed WhatsApp number + support email.
+  // Support contacts (v3.0.1, unchanged in v3.0.2): fixed WhatsApp number + support email.
   const mailto = doc.querySelector('a[href^="mailto:"]');
   assert(!!mailto && mailto.getAttribute('href') === 'mailto:silkylineai@gmail.com', 'support email mailto link present');
   assert(doc.body.textContent.includes('silkylineai@gmail.com'), 'support email address shown');
@@ -389,4 +406,4 @@ const expectedC2 = customerTotals(v212state.entries, 'c2').balance;
 }
 
 if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
-console.log('All v3.0.1 smoke checks passed.');
+console.log('All v3.0.2 smoke checks passed.');

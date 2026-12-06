@@ -236,7 +236,7 @@ await sleep(400);
 doc = dom.window.document;
 assertNoArabic(doc.body.textContent, 'Profile view (Roman)');
 assert(doc.body.textContent.includes('Offline Local Profile'), 'profile shows local badge');
-assert(doc.body.textContent.includes('App version 3.0.1'), 'profile shows version 3.0.1');
+assert(doc.body.textContent.includes('App version 3.0.2'), 'profile shows version 3.0.2');
 // Open the App Settings accordion: language selector must be there
 const accHead = Array.from(doc.querySelectorAll('.acc-head')).find((b) => b.textContent.includes('App Settings'));
 assert(!!accHead, 'Profile has an App Settings accordion');
@@ -249,4 +249,4 @@ assert(langBtns.includes('اردو') && langBtns.includes('Roman') && langBtns.i
 
 dom.window.close();
 if (failures > 0) { console.error(failures + ' check(s) FAILED'); process.exit(1); }
-console.log('All v3.0.1 Roman Urdu purity checks passed.');
+console.log('All v3.0.2 Roman Urdu purity checks passed.');

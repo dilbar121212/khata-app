@@ -26,7 +26,7 @@ import {
 } from './firebase.js';
 
 export const APP_URL = 'https://dilbar121212.github.io/khata-app/';
-export const APP_VERSION = '3.0.1';
+export const APP_VERSION = '3.0.2';
 
 // Fixed support contacts (Ahmed, 2026-12-05): the WhatsApp Helpline
 // ALWAYS reaches Silkyline support on this number — never the business
@@ -2531,7 +2531,8 @@ export default function App() {
     setSigningIn(true);
     signInWithGoogle().then(function () {
       setSigningIn(false);
-      // Redirect flow: the signed-in user arrives via watchGoogleUser.
+      // Popup flow: the signed-in user arrives via the resolved promise
+      // AND via watchGoogleUser (onAuthStateChanged).
     }).catch(function () {
       setSigningIn(false);
       setToast(tr('googleFailed'));
