@@ -1481,6 +1481,26 @@ function Wheel({ lang, members, allCount, onResult }) {
 
 
 
+// ---------- LEGAL TAB BAR (Softonic requirement, 2026-12-08) ----------
+// A proper professional tab bar — clearly visible on the landing page:
+// Privacy Policy, Terms of Service and support contact. Links open in a
+// new tab so a store reviewer can reach the public pages directly.
+// On the welcome (landing) screen the bar is pinned to the bottom of the
+// viewport (fixed) so it is visible on the first screen without scrolling.
+function LegalFooter({ fixed }) {
+  return (
+    <footer className={'legal-footer' + (fixed ? ' legal-footer-fixed' : '')}>
+      <div className="legal-footer-title">Legal &amp; Support</div>
+      <div className="legal-footer-links">
+        <a className="legal-tab" href="privacy.html" target="_blank" rel="noreferrer">Privacy Policy</a>
+        <a className="legal-tab" href="terms.html" target="_blank" rel="noreferrer">Terms of Service</a>
+        <a className="legal-tab" href={'mailto:' + SUPPORT_EMAIL}>Contact: {SUPPORT_EMAIL}</a>
+      </div>
+      <div className="legal-footer-note">Hisab Khata by Silkyline Studio</div>
+    </footer>
+  );
+}
+
 function PrivacyView({ lang, onClose }) {
   const tr = function (k) { return t(lang, k); };
   return (
@@ -1508,6 +1528,13 @@ function PrivacyView({ lang, onClose }) {
           <p>Contact: silkylineai@gmail.com</p>
         </div>
       )}
+      <div className="legal-footer-links privacy-links">
+        <a href="terms.html" target="_blank" rel="noreferrer">Terms of Service</a>
+        <span className="legal-sep">·</span>
+        <a href="privacy.html" target="_blank" rel="noreferrer">Privacy Policy</a>
+        <span className="legal-sep">·</span>
+        <a href={'mailto:' + SUPPORT_EMAIL}>Contact: {SUPPORT_EMAIL}</a>
+      </div>
     </div>
   );
 }
@@ -1963,7 +1990,7 @@ function ProfileView({ lang, state, onLang, onCurrency, onSetPin, onRemovePin,
               </div>
             )}
             {pinErr && <div className="err">{pinErr}</div>}
-            <button className="btn ghost full" onClick={function () { setShowPrivacy(true); }}>
+            <button className="btn ghost full" onClick={function () { onShowPrivacy(); }}>
               {tr('privacyPolicy')}
             </button>
             <button className="btn danger-ghost full" onClick={function () {
@@ -2582,8 +2609,9 @@ export default function App() {
 
   if (!welcomed) {
     return (
-      <div className="app">
+      <div className="app" style={{ paddingBottom: 132 }}>
         <WelcomeView lang={lang} signingIn={signingIn} onGoogle={connectGoogle} onLocal={finishLocal} />
+        <LegalFooter fixed />
         {pendingGoogle && (
           <GoogleAdoptModal lang={lang} g={pendingGoogle} onPick={adoptGoogle} />
         )}
@@ -2861,6 +2889,7 @@ export default function App() {
             onGoTab={goTab}
           />
         )}
+        <LegalFooter />
       </main>
 
       {!inDetail && tab === 'dashboard' && (
