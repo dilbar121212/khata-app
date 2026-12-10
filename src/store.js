@@ -154,7 +154,7 @@ export function emptyState() {
     committees: [],
     deletedItems: [],
     settings: {
-      lang: 'ur', businessName: APP_NAME, pinHash: null, pinEnabled: false, currency: 'PKR',
+      lang: null, businessName: APP_NAME, pinHash: null, pinEnabled: false, currency: 'PKR',
       welcomed: false,
       user: { authMode: 'local', userName: '', googleEmail: '', googlePhotoUrl: '', googleUid: '', googleName: '', avatarBase64: '' },
       businesses: null,

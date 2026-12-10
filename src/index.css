@@ -642,6 +642,10 @@ body { background: #F8F9FA; }
 .lang-toggle.wide { background: #F1F2F4; border-color: #EAECEF; color: #1C1C1E; margin-bottom: 10px; }
 .lang-toggle.wide .lang-seg { color: #374151; }
 .lang-toggle.wide .lang-seg.active { background: #635BFF; color: #fff; }
+/* First-screen language toggle (Welcome + PIN lock, 2026-12-10): centred pill
+   above the logo, so it shows the moment the app opens. */
+.welcome-card .lang-toggle.wide,
+.pin-card .lang-toggle.wide { width: fit-content; margin: 0 auto 12px; }
 .pin-set-row { display: flex; gap: 8px; }
 .pin-set-row .input { flex: 1; min-width: 0; }
 .deleted-row {
