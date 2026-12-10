@@ -26,7 +26,7 @@ import {
 } from './firebase.js';
 
 export const APP_URL = 'https://dilbar121212.github.io/khata-app/';
-export const APP_VERSION = '3.0.3';
+export const APP_VERSION = '3.0.4';
 
 // Fixed support contacts (Ahmed, 2026-12-05): the WhatsApp Helpline
 // ALWAYS reaches Silkyline support on this number — never the business
@@ -1566,15 +1566,10 @@ function PrivacyView({ lang, onClose }) {
 // Welcome, Dashboard, Profile, Visiting Cards, Hub drawer, App.
 
 // ---------- FIRST-LAUNCH WELCOME ----------
-function WelcomeView({ lang, signingIn, onGoogle, onLocal, onLang, onSetPin }) {
+function WelcomeView({ lang, signingIn, onGoogle, onLocal, onLang }) {
   const tr = function (k) { return t(lang, k); };
   const [name, setName] = useState('');
   const [shop, setShop] = useState('');
-  const [pinOpen, setPinOpen] = useState(false);
-  const [pin1, setPin1] = useState('');
-  const [pin2, setPin2] = useState('');
-  const [pinErr, setPinErr] = useState('');
-  const [pinDone, setPinDone] = useState(false);
   return (
     <div className="welcome-wrap">
       <div className="welcome-card">
@@ -1609,37 +1604,6 @@ function WelcomeView({ lang, signingIn, onGoogle, onLocal, onLang, onSetPin }) {
             {tr('skipStart')}
           </button>
         </div>
-        <button className="btn ghost full" onClick={function () { setPinOpen(!pinOpen); setPinErr(''); }}>
-          🔒 {pinDone ? tr('changePin') : tr('setPin')}
-        </button>
-        {pinOpen && (
-          <div className="form-card">
-            <div className="section-title">{tr('appLock')}</div>
-            <p className="muted-text small-text">{tr('appLockSub')}</p>
-            <label className="lbl">{tr('enterPin')}</label>
-            <input className="input" type="password" inputMode="numeric" maxLength={4} value={pin1}
-              placeholder={tr('setPinPlaceholder')}
-              onChange={function (e) { setPin1(e.target.value.replace(/[^0-9]/g, '').slice(0, 4)); setPinErr(''); }} />
-            <label className="lbl">{tr('confirmPin')}</label>
-            <input className="input" type="password" inputMode="numeric" maxLength={4} value={pin2}
-              placeholder={tr('setPinPlaceholder')}
-              onChange={function (e) { setPin2(e.target.value.replace(/[^0-9]/g, '').slice(0, 4)); setPinErr(''); }} />
-            {pinErr && <div className="err">{pinErr}</div>}
-            <div className="row-actions">
-              <button className="btn primary" onClick={function () {
-                if (pin1.length !== 4 || pin2.length !== 4) { setPinErr(tr('pinLength')); return; }
-                if (pin1 !== pin2) { setPinErr(tr('pinMismatch')); return; }
-                onSetPin(pin1);
-                setPin1(''); setPin2(''); setPinOpen(false); setPinDone(true);
-              }}>
-                {tr('setPin')}
-              </button>
-              <button className="btn ghost" onClick={function () { setPinOpen(false); setPin1(''); setPin2(''); setPinErr(''); }}>
-                {tr('cancel')}
-              </button>
-            </div>
-          </div>
-        )}
         <p className="muted-text small-text">{tr('offlineMode')}</p>
       </div>
     </div>
@@ -2587,14 +2551,6 @@ export default function App() {
     update(function (s) { s.settings.lang = l; });
   }
 
-  // App lock from the first screen (Ahmed, 2026-12-10): let the user set
-  // their own 4-digit PIN before creating a profile. Same behaviour as
-  // Profile's Set PIN: hash + enable, and stay unlocked this session.
-  function setPin(pin) {
-    update(function (s) { s.settings.pinHash = hashPin(pin); s.settings.pinEnabled = true; });
-    setUnlocked(true);
-    setToast(tr('pinSet'));
-  }
 
   const committees = state.committees || [];
   const bcTab = committees.find(function (b) { return b.id === bcTabId; }) || committees[0] || null;
@@ -2682,7 +2638,7 @@ export default function App() {
   if (!welcomed) {
     return (
       <div className="app" style={{ paddingBottom: 132 }}>
-        <WelcomeView lang={lang} signingIn={signingIn} onGoogle={connectGoogle} onLocal={finishLocal} onLang={setLang} onSetPin={setPin} />
+        <WelcomeView lang={lang} signingIn={signingIn} onGoogle={connectGoogle} onLocal={finishLocal} onLang={setLang} />
         <LegalFooter fixed />
         {pendingGoogle && (
           <GoogleAdoptModal lang={lang} g={pendingGoogle} onPick={adoptGoogle} />
