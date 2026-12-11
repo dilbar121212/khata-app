@@ -1,0 +1,8 @@
+{
+  "name": "Hisab Khata",
+  "description": "Trilingual shopkeeper ledger (udhaar), cashbook, collections (wasooli), and BC committee manager with local on-device storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
